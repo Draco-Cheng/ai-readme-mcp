@@ -20,9 +20,9 @@ TypeScript ESM MCP server (Node >=18). Bundled via `tsup`. Tests via `tsx --test
 `src/tools/` imports from `src/core/` and `src/types/`. `src/core/` imports from `src/types/` only. No circular dependencies.
 
 ## Release Conventions
-- Version lives in 4 places, bumped separately: `package.json`, `clawhub/plugin/package.json`, `clawhub/plugin/openclaw.plugin.json`, plus `clawhub/skills/SKILL.md` (own publish)
+- ALL changes reach main via PR — release version bumps too. Never push main directly.
+- Release: bump PR → merge → tag the merge commit on main → push tag only. Tag push runs release.yml.
 - CLAWHUB publish scans `./clawhub/plugin` only — `.claude/` and src stay out
-- Release/publish sequence: See package.json scripts + clawhub CLI.
 - After editing any .md, before publish: code-fence count MUST be even (grep the fence marker). Odd = unbalanced fences → npm silently won't render the README.
 
 - Over-budget: dominant section (≥40%) → SPLIT; else ≥6 sections → RESTRUCTURE (split dir by feature, needs user confirm); else REWRITE. Dominant check wins over section count.
