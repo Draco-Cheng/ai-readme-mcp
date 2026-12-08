@@ -1,8 +1,18 @@
 name: Release
 
+# Two ways to release the version that package.json names:
+# - Actions > Release > Run workflow on main: tags the commit after npm publish.
+# - Push a v* tag that matches package.json.
+# Either way, the version bump itself lands on main through a PR first.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+
+# Two clicks in a row must not publish twice.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -26,18 +36,33 @@ jobs:
           registry-url: https://registry.npmjs.org
           cache: npm
 
+      - name: Resolve release tag
+        id: tag
+        run: |
+          pkg=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+              echo "::error::Run Release from main, not $GITHUB_REF_NAME."; exit 1
+            fi
+            tag="v$pkg"
+            # An existing tag means this version was already released: the
+            # version bump PR has not been merged yet.
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+              echo "::error::$tag already exists. Merge a version bump PR first."; exit 1
+            fi
+          else
+            tag="$GITHUB_REF_NAME"
+            if [ "$tag" != "v$pkg" ]; then
+              echo "::error::Tag $tag does not match package.json $pkg."; exit 1
+            fi
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$pkg" >> "$GITHUB_OUTPUT"
+
       - name: Upgrade npm for trusted publishing
         run: npm install -g npm@latest
 
       - run: npm ci
-
-      - name: Tag matches package.json
-        run: |
-          tag="${GITHUB_REF_NAME#v}"
-          pkg=$(node -p "require('./package.json').version")
-          if [ "$tag" != "$pkg" ]; then
-            echo "Tag $tag does not match package.json $pkg"; exit 1
-          fi
 
       - name: Versions in sync
         run: node scripts/check-versions.cjs
@@ -49,8 +74,28 @@ jobs:
 
       # No NODE_AUTH_TOKEN: OIDC authenticates this workflow directly.
       # Provenance is attached automatically for public repos.
+      # Skipped when the version is already on npm, so a re-run after a later
+      # step failed can finish the release instead of failing here.
       - name: Publish to npm
-        run: npm publish --access public
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          if npm view "ai-readme-mcp@$VERSION" version >/dev/null 2>&1; then
+            echo "ai-readme-mcp@$VERSION is already on npm; skipping publish."
+          else
+            npm publish --access public
+          fi
+
+      # Tag only after npm has the version, so a failed publish leaves no tag and
+      # the button can simply be pressed again. A tag pushed with GITHUB_TOKEN
+      # does not start this workflow a second time.
+      - name: Push tag
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          git tag "$TAG"
+          git push origin "refs/tags/$TAG"
 
       # The Claude plugin directory tracks the release branch. Moving it only after
       # npm publish succeeds keeps directory users off a plugin whose pinned
@@ -60,6 +105,7 @@ jobs:
         run: git push origin HEAD:refs/heads/release
 
       - name: GitHub Release
-        run: gh release create "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$TAG" --generate-notes
         env:
+          TAG: ${{ steps.tag.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
