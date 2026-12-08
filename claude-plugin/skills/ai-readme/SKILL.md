@@ -3,12 +3,12 @@ name: ai-readme
 description: Audit, compress, or restructure AI_README convention files. Use for /ai-readme, "audit conventions", "AI_README over budget", or deciding whether a convention is worth recording.
 user-invocable: true
 allowed-tools:
-  - mcp__ai-readme-manager__get_context_for_file
-  - mcp__ai-readme-manager__discover_ai_readmes
-  - mcp__ai-readme-manager__validate_ai_readmes
-  - mcp__ai-readme-manager__compress_ai_readme
-  - mcp__ai-readme-manager__update_ai_readme
-  - mcp__ai-readme-manager__init_ai_readme
+  - mcp__plugin_ai-readme_ai-readme-manager__get_context_for_file
+  - mcp__plugin_ai-readme_ai-readme-manager__discover_ai_readmes
+  - mcp__plugin_ai-readme_ai-readme-manager__validate_ai_readmes
+  - mcp__plugin_ai-readme_ai-readme-manager__compress_ai_readme
+  - mcp__plugin_ai-readme_ai-readme-manager__update_ai_readme
+  - mcp__plugin_ai-readme_ai-readme-manager__init_ai_readme
 ---
 
 # AI README Manager
