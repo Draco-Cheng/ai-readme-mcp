@@ -1,7 +1,7 @@
 {
   "name": "ai-readme",
   "displayName": "AI README Manager",
-  "version": "1.10.3",
+  "version": "1.10.4",
   "description": "Persistent project memory for AI agents. Injects AI_README conventions at session start and guards AI_README files from unvalidated direct edits.",
   "author": {
     "name": "Draco Cheng",
