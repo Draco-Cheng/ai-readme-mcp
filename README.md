@@ -11,7 +11,8 @@
 
 - [AI_README vs. CLAUDE.md](#-ai_readme-vs-claudemd)
 - [Installation & Setup](#-installation--setup)
-  - [For Claude Code](#for-claude-code-vscode-extension)
+  - [For Claude Code (Plugin)](#for-claude-code-plugin-recommended)
+  - [For Claude Code (Manual MCP Setup)](#for-claude-code-manual-mcp-setup)
   - [For Cursor](#for-cursor)
   - [For GitHub Copilot](#for-github-copilot-vscode-1102)
   - [For Claude Desktop](#for-claude-desktop-application)
@@ -162,13 +163,34 @@ Conventions make AI output *consistent*. Recorded lessons make it *not regress*.
 - ✅ **Validation & Quality** - Ensure README consistency with token limits and structure checks
 - 🗜️ **Auto-Compression** - `compress_ai_readme` removes filler language and verbose phrases automatically, reducing token footprint without losing information
 - 🏗️ **Monorepo Support** - Place AI_README.md files at different folder levels; the tool automatically finds and uses the most relevant one
+- 🧩 **Claude Code Plugin** - One install bundles the MCP server, session-start rules, an edit guard, and a skill
 - 📦 **Easy Integration** - Works seamlessly with Cursor, Claude Code, and other MCP clients
 
 ---
 
 ## 🚀 Installation & Setup
 
-### For Claude Code (VSCode Extension)
+### For Claude Code (Plugin, Recommended)
+
+Install the plugin from inside Claude Code:
+
+```
+/plugin marketplace add Draco-Cheng/ai-readme-mcp
+/plugin install ai-readme@ai-readme
+```
+
+Restart Claude Code after installing. The plugin includes:
+
+- **MCP server** - `ai-readme-manager`, started through `npx`
+- **Session rules** - a `SessionStart` hook loads the AI_README operating rules into every session
+- **Edit guard** - a `PreToolUse` hook blocks direct `Write`/`Edit` calls on `AI_README.md` and points Claude to `update_ai_readme`
+- **Skill** - guidance on what is worth recording, plus audit workflows
+
+Run `/mcp` to confirm `ai-readme-manager` is connected.
+
+### For Claude Code (Manual MCP Setup)
+
+Use this setup if you do not want the plugin.
 
 > **💡 Model Recommendation:** For the best experience, use larger models (Sonnet or Opus) which have stronger instruction-following capabilities and more reliably trigger MCP tools. Smaller models like Haiku may not consistently call the tools when appropriate.
 
