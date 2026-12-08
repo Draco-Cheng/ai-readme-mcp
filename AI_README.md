@@ -21,7 +21,7 @@ TypeScript ESM MCP server (Node >=18). Bundled via `tsup`. Tests via `tsx --test
 
 ## Release Conventions
 - ALL changes reach main via PR — release version bumps too. Never push main directly.
-- Release: bump PR → merge → tag the merge commit on main → push tag only. Tag push runs release.yml.
+- Release: bump PR → merge → Actions → Release → Run workflow on main. Workflow tags after npm publish.
 - CLAWHUB publish scans `./clawhub/plugin` only — `.claude/` and src stay out
 - After editing any .md, before publish: code-fence count MUST be even (grep the fence marker). Odd = unbalanced fences → npm silently won't render the README.
 
