@@ -15,6 +15,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history so the commit can be pushed to the release branch below.
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -48,6 +51,13 @@ jobs:
       # Provenance is attached automatically for public repos.
       - name: Publish to npm
         run: npm publish --access public
+
+      # The Claude plugin directory tracks the release branch. Moving it only after
+      # npm publish succeeds keeps directory users off a plugin whose pinned
+      # ai-readme-mcp version is not on npm yet. No --force: an older tag cannot
+      # move the branch backwards.
+      - name: Advance release branch
+        run: git push origin HEAD:refs/heads/release
 
       - name: GitHub Release
         run: gh release create "$GITHUB_REF_NAME" --generate-notes
