@@ -5,7 +5,7 @@
   "description": "Persistent project memory for AI agents. Injects AI_README conventions at session start and guards AI_README files from unvalidated direct edits.",
   "author": {
     "name": "Draco Cheng",
-    "url": "https://github.com/Draco-Cheng"
+    "url": "https://dracocheng.com"
   },
   "homepage": "https://github.com/Draco-Cheng/ai-readme-mcp",
   "license": "MIT",

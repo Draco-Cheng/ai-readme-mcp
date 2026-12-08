@@ -8,6 +8,7 @@ Claude Code plugin: bundles the MCP server + hooks + skill. Separate from `clawh
 - Path match compares basename after splitting on both separators. A literal backslash in a regex char class needs 4 backslashes in a string literal and silently decays to `[\/]` (forward slash only) → stops guarding Windows paths.
 - SessionStart stdout = plugin's CLAUDE.md substitute. Plugin-root CLAUDE.md is never loaded as project context.
 - Hooks live inline in plugin.json `hooks` key, not a separate hooks.json.
+- Plugin-shipped MCP tools are `mcp__plugin_ai-readme_ai-readme-manager__<tool>`, NOT `mcp__ai-readme-manager__<tool>` (that name only matches a hand-added server) — `allowed-tools` with the short name pre-approves nothing.
 
 ## Conventions
 - Every hook failure path falls through to allow — a hook that throws blocks nothing but still adds noise.
