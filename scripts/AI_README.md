@@ -12,4 +12,5 @@ Release tooling. `.cjs` because root package.json is `"type": "module"`.
 - npm publish via OIDC trusted publishing — no token, no secret. Needs `id-token: write` + Node >=22.14 + npm >=11.5.1.
 - Claude plugin needs NO publish step. Repo marketplace reads main; Claude directory reads `release` branch.
 - Merge to main can briefly pin an unpublished npm version — accepted for repo-marketplace users only. Directory users stay safe because `release` moves after npm publish.
-- Tag push triggers release.yml; tag must match package.json or the job fails.
+- release.yml releases the version package.json names. Run workflow refuses if that tag exists (= no bump merged).
+- Pushing a matching v* tag by hand still triggers it.
