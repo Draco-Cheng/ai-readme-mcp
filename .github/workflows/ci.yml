@@ -67,3 +67,23 @@ jobs:
             n=$(grep -c '^```' "$f" || true)
             if [ $((n % 2)) -ne 0 ]; then echo "Odd fence count ($n) in $f"; exit 1; fi
           done
+
+  # The one check that branch protection requires. Matrix jobs report one check
+  # per Node version, and required checks take exact names only, so this job
+  # stands in for all of them. always() matters: if a needed job fails, this
+  # job would otherwise be skipped, and GitHub treats a skipped required check
+  # as passing.
+  ci:
+    name: CI
+    if: always()
+    needs: [test, plugin]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All CI jobs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for r in $RESULTS; do
+            if [ "$r" != "success" ]; then exit 1; fi
+          done
