@@ -30,6 +30,8 @@ After you install the plugin, start a new session. Ask Claude to set up conventi
 
 Full documentation: https://github.com/Draco-Cheng/ai-readme-mcp
 
+Privacy policy: [PRIVACY.md](PRIVACY.md)
+
 ## License
 
 MIT
