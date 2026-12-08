@@ -1,7 +1,7 @@
 ---
 name: ai-readme-manager
 description: Manages AI_README.md files so AI agents remember your project conventions across every session
-version: 1.10.2
+version: 1.10.3
 metadata:
   openclaw:
     install:
