@@ -1,0 +1,35 @@
+# AI README Manager
+
+Project memory for Claude Code. This plugin keeps a project's conventions, traps and hard-won lessons in `AI_README.md` files next to the code. Claude reads the relevant file before it works on code. When it learns something worth keeping, it records it there.
+
+The plugin replaces the manual setup of registering the MCP server and pasting rules into `CLAUDE.md`. You install it once, and every session has the tools and the rules.
+
+## What the plugin includes
+
+- **MCP server (`ai-readme-manager`)**: tools to discover, read, initialize, update, validate and compress `AI_README.md` files.
+- **Session rules**: a `SessionStart` hook adds the operating rules to each session, so Claude checks the conventions before it changes code.
+- **Edit guard**: a `PreToolUse` hook blocks direct `Write`, `Edit` and `NotebookEdit` calls on files named `AI_README.md`. Claude makes those changes through `update_ai_readme` instead, which validates them and detects conflicts.
+- **Skill (`/ai-readme`)**: audits, compresses or restructures `AI_README.md` files, and helps decide whether a convention is worth recording.
+
+## What the plugin runs, reads and writes
+
+- **Downloads from npm**: the MCP server starts with `npx`, which downloads the `ai-readme-mcp` package from the public npm registry. The version is pinned to an exact release in `.mcp.json`.
+- **No network calls of its own**: the MCP server and the hooks do not send project data anywhere. The server reads and writes local files only.
+- **Files it writes in your project**:
+  - `AI_README.md` files, only when Claude calls `init_ai_readme` or `update_ai_readme`.
+  - `.claude/.ai-readme-nudge-shown`, a marker file. The session hook writes it the first time it suggests creating an `AI_README.md`, so the suggestion appears only once per project.
+- **Hooks**: both hooks are plain Node.js scripts in `src/hooks/`. They read the hook input from Claude Code and print a result. They start no other programs.
+
+## Requirements
+
+Node.js 18 or later, with `npx` available on your `PATH`.
+
+## Usage
+
+After you install the plugin, start a new session. Ask Claude to set up conventions for the project, or run `/ai-readme init`. Claude then reads and updates `AI_README.md` files as it works.
+
+Full documentation: https://github.com/Draco-Cheng/ai-readme-mcp
+
+## License
+
+MIT
