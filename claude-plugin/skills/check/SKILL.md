@@ -134,3 +134,9 @@ Stale rules
 - Omit an empty section.
 - "Unclear rules" and "Stale rules" are the feedback loop: suggest
   rewriting them through `update_ai_readme`; do not do it.
+- End with at most two next-step lines, only those that apply. Suggest
+  them; do not run them:
+  - A finding that was a real mistake no rule caught clearly enough: the
+    `learn` workflow can turn it into a sharper rule.
+  - Changed AI_README files listed by `get_rules_for_diff`: run
+    `validate_ai_readmes`.
