@@ -2,7 +2,7 @@
   "mcpServers": {
     "ai-readme-manager": {
       "command": "npx",
-      "args": ["-y", "ai-readme-mcp@1.12.2"]
+      "args": ["-y", "ai-readme-mcp@1.12.3"]
     }
   }
 }

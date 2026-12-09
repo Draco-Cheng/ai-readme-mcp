@@ -11,6 +11,7 @@ Plugin for Claude Code + Copilot (Agent Plugins): MCP server + hooks + skills. S
 - One plugin folder for both clients — never split: rules + skills would drift. Only hook adapters are per-client; shared text lives in `src/hooks/core.cjs`.
 - Copilot hooks: `com.github.copilot/hooks/hooks.json` (Agent Plugins manifest has no `hooks` key). Top-level JSON only; plain text ignored.
 - Copilot guard has no matcher — write-tool names differ per client.
+- Copilot CLI preToolUse payload = `toolCalls: [{name, args}]` batch, NOT documented `toolName`/`toolArgs` — guard read the doc shape and silently allowed everything. Test hook changes against a live session's `~/.copilot/session-state/*/events.jsonl`.
 - Plugin-shipped MCP tools are `mcp__plugin_ai-readme_ai-readme-manager__<tool>`, NOT `mcp__ai-readme-manager__<tool>` (that name only matches a hand-added server) — `allowed-tools` with the short name pre-approves nothing.
 
 ## Conventions
