@@ -7,7 +7,7 @@ import assert from 'node:assert';
 import { mkdir, rm, writeFile } from 'fs/promises';
 import { join, dirname } from 'path';
 import { simpleGit } from 'simple-git';
-import { changedFilesFromGit } from '../../src/core/diffRules.js';
+import { changedFilesFromGit, collectDiffRules, formatDiffRules } from '../../src/core/diffRules.js';
 import { AIReadmeScanner, DEFAULT_EXCLUDE_PATTERNS } from '../../src/core/scanner.js';
 import { rulesForDiffSchema } from '../../src/tools/rulesForDiff.js';
 
@@ -41,8 +41,9 @@ describe('changedFilesFromGit from a subdirectory projectRoot', () => {
   });
 
   it('returns modified and untracked files relative to projectRoot, and nothing outside it', async () => {
-    const files = await changedFilesFromGit(join(ROOT, 'pkg'));
+    const { files, untracked } = await changedFilesFromGit(join(ROOT, 'pkg'));
     assert.deepEqual(files, ['src/tracked.ts', 'src/untracked.ts']);
+    assert.deepEqual(untracked, ['src/untracked.ts']);
   });
 });
 
@@ -79,5 +80,56 @@ describe('scanner skips worktrees and virtualenvs', () => {
   it('finds .github but not .claude/worktrees or .venv', async () => {
     const index = await new AIReadmeScanner(DIR, { excludePatterns: DEFAULT_EXCLUDE_PATTERNS }).scan();
     assert.deepEqual(index.readmes.map((r) => r.path).sort(), ['.github/AI_README.md', 'AI_README.md']);
+  });
+});
+
+describe('collectDiffRules noise reduction', () => {
+  const DIR = join(process.cwd(), 'tests', 'temp-diff-rules-noise');
+
+  before(async () => {
+    await rm(DIR, { recursive: true, force: true });
+    const files: Record<string, string | Buffer> = {
+      'AI_README.md': '# Root\n\n- root rule\n',
+      'apps/web/AI_README.md': '# Web\n\n- web rule\n- See `apps/web/gone.ts`\n',
+      'apps/web/src/a.ts': 'export const a = 1;\n',
+      'ERROR/crash.dmp': Buffer.from([0x4d, 0x44, 0x00, 0x01, 0x02]),
+      'notes/Untitled': 'scratch\n',
+    };
+    for (const [rel, content] of Object.entries(files)) {
+      await mkdir(dirname(join(DIR, rel)), { recursive: true });
+      await writeFile(join(DIR, rel), content);
+    }
+  });
+
+  after(async () => {
+    await rm(DIR, { recursive: true, force: true });
+  });
+
+  it('skips binary files instead of routing them', async () => {
+    const result = await collectDiffRules(DIR, ['ERROR/crash.dmp', 'apps/web/src/a.ts'], DEFAULT_EXCLUDE_PATTERNS);
+    assert.deepEqual(result.binaryFiles, ['ERROR/crash.dmp']);
+    assert.deepEqual(result.readmes.find((r) => r.path === 'AI_README.md')?.appliesTo, ['apps/web/src/a.ts']);
+    assert.match(formatDiffRules(result), /Binary, skipped: `ERROR\/crash\.dmp`/);
+  });
+
+  it('a README-only change pulls in no parent rules, but its stale paths are still reported', async () => {
+    const result = await collectDiffRules(DIR, ['apps/web/AI_README.md'], DEFAULT_EXCLUDE_PATTERNS);
+    assert.deepEqual(result.changedReadmes, ['apps/web/AI_README.md']);
+    assert.deepEqual(result.readmes, []);
+    assert.deepEqual(result.staleReferences.map((s) => s.reference), ['apps/web/gone.ts']);
+    assert.match(formatDiffRules(result), /check them with validate_ai_readmes/);
+  });
+
+  it('marks untracked files in the output', async () => {
+    const result = await collectDiffRules(
+      DIR,
+      ['apps/web/src/a.ts', 'notes/Untitled'],
+      DEFAULT_EXCLUDE_PATTERNS,
+      ['notes/Untitled']
+    );
+    assert.deepEqual(result.untrackedFiles, ['notes/Untitled']);
+    const text = formatDiffRules(result);
+    assert.match(text, /`notes\/Untitled` \(untracked\)/);
+    assert.doesNotMatch(text, /`apps\/web\/src\/a\.ts` \(untracked\)/);
   });
 });

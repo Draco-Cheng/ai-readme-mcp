@@ -304,6 +304,12 @@ export interface DiffRules {
   changedFiles: string[];
   /** Changed files skipped because they match excludePatterns */
   excludedFiles: string[];
+  /** Changed files git does not track yet (subset of changedFiles) */
+  untrackedFiles: string[];
+  /** Changed files with binary content, not routed (subset of changedFiles) */
+  binaryFiles: string[];
+  /** Changed AI_README files, not routed to parent rules (subset of changedFiles) */
+  changedReadmes: string[];
   readmes: Array<{
     path: string;
     /** Changed files this README covers */

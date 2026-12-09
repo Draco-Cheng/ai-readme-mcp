@@ -5,6 +5,7 @@ argument-hint: "[branch (default) | staged | <ref>..<ref> | #<pr>]"
 user-invocable: true
 allowed-tools:
   - mcp__plugin_ai-readme_ai-readme-manager__get_rules_for_diff
+  - mcp__plugin_ai-readme_ai-readme-manager__validate_ai_readmes
   - Bash(git diff:*)
   - Bash(git fetch:*)
   - Bash(git merge-base:*)
@@ -53,7 +54,11 @@ Call `get_rules_for_diff` once. It returns:
   cited as `<README path>:<line>` and grouped by section;
 - the root instruction files (CLAUDE.md, AGENTS.md, ...), listed but not
   parsed. Read them: their project rules count too;
-- stale references: paths those files name that no longer exist.
+- stale references: paths those files name that no longer exist;
+- changed AI_README files, which are not routed to parent rules. Run
+  `validate_ai_readmes` on them instead of checking them rule by rule;
+- binary files (skipped) and untracked files, marked `(untracked)`. An
+  untracked log, dump or scratch file is not part of the change: skip it.
 
 Do not call `get_context_for_file` per directory for this: it repeats the
 whole parent chain on every call. Never call `init_ai_readme` from this
