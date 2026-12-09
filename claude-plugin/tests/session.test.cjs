@@ -32,7 +32,9 @@ function check(name, ok) {
 try {
   const first = run(project);
   check('rules always injected', first.includes('AI_README CONVENTIONS ACTIVE'));
-  check('init is offered, not automatic', first.includes('offer once to run init_ai_readme'));
+  check('init runs automatically and is announced',
+    first.includes('call init_ai_readme(projectRoot), then') &&
+    first.includes('tell the user which AI_README files you created'));
   check('first session nudges', first.includes(NUDGE));
   check('second session stays quiet', !run(project).includes(NUDGE));
   check('nothing written to the project', fs.readdirSync(project).length === 0);

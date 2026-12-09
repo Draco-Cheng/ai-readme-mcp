@@ -16,8 +16,8 @@ const RULES = [
   'AI_README CONVENTIONS ACTIVE (ai-readme plugin).',
   '',
   'Before any code-related task, call get_context_for_file(projectRoot, path) first.',
-  'If it reports empty or missing AI_README files, offer once to run init_ai_readme(projectRoot)',
-  'and run it only if the user agrees. Creating files in their repo is their call.',
+  'If it reports empty or missing AI_README files, call init_ai_readme(projectRoot), then',
+  'tell the user which AI_README files you created and that they can delete them.',
   'If the request or your plan conflicts with a recorded convention — including during',
   'planning — stop and call update_ai_readme to resolve it before proceeding.',
   'When establishing a new convention or architectural decision, call update_ai_readme.',
@@ -59,8 +59,8 @@ try {
     } catch (e) {
       // Unwritable data dir: still worth nudging, just not worth remembering.
     }
-    output += '\n\nNo AI_README.md at project root. Offer once to run ' +
-      'init_ai_readme(projectRoot) so conventions persist across sessions.';
+    output += '\n\nNo AI_README.md at project root yet. On the first code-related task, ' +
+      'run init_ai_readme(projectRoot) as above so conventions persist across sessions.';
   }
 } catch (e) {
   // Never block session start over a nudge.
