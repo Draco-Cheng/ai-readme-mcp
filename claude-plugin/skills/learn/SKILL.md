@@ -5,18 +5,7 @@ argument-hint: "[what went wrong, or a commit / PR to learn from]"
 user-invocable: true
 # Writes rules: run only when the user asks, never after every fix on its own.
 disable-model-invocation: true
-allowed-tools:
-  - mcp__plugin_ai-readme_ai-readme-manager__get_context_for_file
-  - mcp__plugin_ai-readme_ai-readme-manager__update_ai_readme
-  - mcp__plugin_ai-readme_ai-readme-manager__validate_ai_readmes
-  - Bash(git log:*)
-  - Bash(git show:*)
-  - Bash(git diff:*)
-  - Bash(gh pr view:*)
-  - Bash(gh pr diff:*)
-  - Read
-  - Grep
-  - Glob
+allowed-tools: mcp__plugin_ai-readme_ai-readme-manager__get_context_for_file mcp__plugin_ai-readme_ai-readme-manager__update_ai_readme mcp__plugin_ai-readme_ai-readme-manager__validate_ai_readmes Bash(git log:*) Bash(git show:*) Bash(git diff:*) Bash(gh pr view:*) Bash(gh pr diff:*) Read Grep Glob
 ---
 
 # AI_README learn

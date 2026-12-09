@@ -61,4 +61,15 @@ describe('SKILL.md frontmatter stays strict-YAML safe', () => {
       }
     }
   });
+
+  // Agent Skills spec: allowed-tools is one space-delimited string. awesome-copilot's
+  // `vally lint` rejects a YAML list ("must be a space-delimited string, got object").
+  it('writes allowed-tools as a space-delimited string, not a list', () => {
+    for (const dir of readdirSync(SKILLS)) {
+      const file = join(SKILLS, dir, 'SKILL.md');
+      if (!existsSync(file)) continue;
+      const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(file, 'utf8'))?.[1] ?? '';
+      assert.doesNotMatch(fm, /^allowed-tools:\s*$/m, `${file}: allowed-tools is a list`);
+    }
+  });
 });

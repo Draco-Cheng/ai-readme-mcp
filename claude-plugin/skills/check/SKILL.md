@@ -3,17 +3,7 @@ name: check
 description: Check a diff against the project's own recorded rules (AI_README files plus root instruction files such as CLAUDE.md / AGENTS.md) and report where it breaks one. Use only when the user asks to check or review a change against the project's rules, such as "readme check", "check against AI_README", "did I break a project rule". Do not run it on your own before a push or commit. Not a general code review -- bugs, security and style belong to a general reviewer.
 argument-hint: "[branch (default) | staged | <ref>..<ref> | #<pr>]"
 user-invocable: true
-allowed-tools:
-  - mcp__plugin_ai-readme_ai-readme-manager__get_rules_for_diff
-  - mcp__plugin_ai-readme_ai-readme-manager__validate_ai_readmes
-  - Bash(git diff:*)
-  - Bash(git fetch:*)
-  - Bash(git merge-base:*)
-  - Bash(git rev-parse:*)
-  - Bash(gh pr diff:*)
-  - Read
-  - Grep
-  - Glob
+allowed-tools: mcp__plugin_ai-readme_ai-readme-manager__get_rules_for_diff mcp__plugin_ai-readme_ai-readme-manager__validate_ai_readmes Bash(git diff:*) Bash(git fetch:*) Bash(git merge-base:*) Bash(git rev-parse:*) Bash(gh pr diff:*) Read Grep Glob
 ---
 
 # AI_README check
