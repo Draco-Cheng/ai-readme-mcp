@@ -4,7 +4,7 @@
     "ai-readme-manager": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "ai-readme-mcp@1.12.3"]
+      "args": ["-y", "ai-readme-mcp@1.12.4"]
     }
   }
 }
