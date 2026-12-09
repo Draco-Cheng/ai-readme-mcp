@@ -7,8 +7,10 @@ Claude Code plugin: bundles the MCP server + hooks + skill. Separate from `clawh
 - Guard hook is `type: "command"`, NOT `type: "mcp_tool"` — mcp_tool hooks degrade to a silent non-blocking error when the server is down, disabling the gate exactly when MCP tools are unreachable.
 - Path match compares basename after splitting on both separators. A literal backslash in a regex char class needs 4 backslashes in a string literal and silently decays to `[\/]` (forward slash only) → stops guarding Windows paths.
 - SessionStart stdout = plugin's CLAUDE.md substitute. Plugin-root CLAUDE.md is never loaded as project context.
-- Hooks live inline in `.claude-plugin/plugin.json` `hooks` key, not a separate hooks.json.
-- Two manifests: `.claude-plugin/plugin.json` + `.mcp.json` = Claude Code; root `plugin.json` + `mcp.json` = Agent Plugins 1.0 (Copilot etc.). Closed schema, no hooks — change metadata in both.
+- Two manifests: `.claude-plugin/plugin.json` + `.mcp.json` = Claude Code; root `plugin.json` + `mcp.json` = Agent Plugins 1.0 (Copilot etc.). Change metadata in both.
+- Same hook scripts, two configs. Copilot's = `com.github.copilot/hooks/hooks.json` (Agent Plugins manifest takes no `hooks` key).
+- Copilot hooks pass `--copilot`: top-level JSON output, not `hookSpecificOutput`. Plain text ignored.
+- Copilot guard has no matcher — write-tool names differ per client.
 - Plugin-shipped MCP tools are `mcp__plugin_ai-readme_ai-readme-manager__<tool>`, NOT `mcp__ai-readme-manager__<tool>` (that name only matches a hand-added server) — `allowed-tools` with the short name pre-approves nothing.
 
 ## Conventions

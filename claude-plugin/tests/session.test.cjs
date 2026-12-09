@@ -48,6 +48,24 @@ try {
   fs.mkdirSync(withReadme);
   fs.writeFileSync(path.join(withReadme, 'AI_README.md'), '# AI_README\n');
   check('project with AI_README not nudged', !run(withReadme).includes(NUDGE));
+
+  // Copilot: JSON { additionalContext } on stdout, project dir from the payload's cwd.
+  const copilotProject = path.join(tmp, 'copilot');
+  fs.mkdirSync(copilotProject);
+  const out = execFileSync('node', [HOOK, '--copilot'], {
+    cwd: tmp,
+    input: JSON.stringify({ sessionId: 's', timestamp: 0, cwd: copilotProject, source: 'startup' }),
+    env: { ...process.env, CLAUDE_PLUGIN_DATA: dataDir },
+  }).toString();
+  let ctx = '';
+  try { ctx = JSON.parse(out).additionalContext || ''; } catch (e) { /* stays empty */ }
+  check('copilot gets JSON additionalContext', ctx.includes('AI_README CONVENTIONS ACTIVE'));
+  check('copilot uses payload cwd', ctx.includes(NUDGE));
+  check('copilot without payload still JSON', (() => {
+    try {
+      return JSON.parse(execFileSync('node', [HOOK, '--copilot'], { cwd: withReadme, input: '', env: { ...process.env, CLAUDE_PLUGIN_DATA: dataDir } }).toString()).additionalContext.length > 0;
+    } catch (e) { return false; }
+  })());
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }

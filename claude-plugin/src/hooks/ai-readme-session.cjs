@@ -35,12 +35,29 @@ const RULES = [
 
 let output = RULES.join('\n');
 
+// Copilot (Agent Plugins) runs this script with --copilot. It ignores plain-text
+// stdout and reads { additionalContext } instead; its payload carries the cwd.
+const COPILOT = process.argv.includes('--copilot');
+
+function projectDir() {
+  if (COPILOT) {
+    try {
+      const payload = JSON.parse(fs.readFileSync(0, 'utf8'));
+      if (payload && typeof payload.cwd === 'string' && payload.cwd) return payload.cwd;
+    } catch (e) {
+      // No or bad payload: fall back to the process cwd.
+    }
+  }
+  return process.cwd();
+}
+
 // Discovery nudge, shown at most once per project. A repo with no AI_README needs one
 // prompt to get started; repeating it every session would be pure noise (and pure tokens).
 // The marker lives in the plugin's data dir, keyed by project path, never in the user's
 // repo: writing there would leave an untracked .claude/ folder in every project opened.
 function markerPath(cwd) {
-  const dataDir = process.env.CLAUDE_PLUGIN_DATA ||
+  const dataDir = process.env.CLAUDE_PLUGIN_DATA || process.env.PLUGIN_DATA ||
+    process.env.COPILOT_PLUGIN_DATA ||
     path.join(os.homedir(), '.claude', 'plugins', 'data', 'ai-readme');
   // Windows paths are case-insensitive: D:/Proj and d:/proj are the same project.
   const key = process.platform === 'win32' ? cwd.toLowerCase() : cwd;
@@ -49,7 +66,7 @@ function markerPath(cwd) {
 }
 
 try {
-  const cwd = path.resolve(process.cwd());
+  const cwd = path.resolve(projectDir());
   const marker = markerPath(cwd);
 
   if (!fs.existsSync(marker) && !fs.existsSync(path.join(cwd, 'AI_README.md'))) {
@@ -66,4 +83,4 @@ try {
   // Never block session start over a nudge.
 }
 
-process.stdout.write(output);
+process.stdout.write(COPILOT ? JSON.stringify({ additionalContext: output }) : output);

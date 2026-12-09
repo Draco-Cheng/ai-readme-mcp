@@ -175,7 +175,7 @@ Conventions make AI output *consistent*. Recorded lessons make it *not regress*.
 
 ## 🚀 Installation & Setup
 
-The Claude Code plugin is the most complete install: it adds hooks that load the rules at session start and block direct `AI_README.md` edits. Every other setup has no hooks, so you paste the rules into your instructions file yourself. The `check` / `learn` [workflows](#-workflows-check--learn) work in every setup.
+The plugins (Claude Code, Copilot) add hooks that load the rules at session start and block direct `AI_README.md` edits. Every other setup has no hooks, so you paste the rules into your instructions file yourself. The `check` / `learn` [workflows](#-workflows-check--learn) work in every setup.
 
 ### For Claude Code (Plugin, Recommended)
 
@@ -305,7 +305,7 @@ NEVER edit AI_README.md files directly with Write/Edit/other file-editing tools 
 
 ### For GitHub Copilot (Plugin)
 
-The same `claude-plugin/` folder is also an [Agent Plugins 1.0](https://agent-plugins.org) plugin: it bundles the MCP server and the skills. The hooks are Claude Code only.
+The same `claude-plugin/` folder is also an [Agent Plugins 1.0](https://agent-plugins.org) plugin: it bundles the MCP server, the skills and the same two hooks (session rules and edit guard).
 
 Copilot CLI:
 
@@ -315,8 +315,6 @@ copilot plugin install ai-readme@ai-readme
 ```
 
 Or install straight from the repo: `copilot plugin install Draco-Cheng/ai-readme-mcp:claude-plugin`. In VS Code, install plugins from **Customize** in the Chat side panel.
-
-Still add the rules from the next section (`.github/copilot-instructions.md`), since the plugin cannot load them at session start.
 
 ### For GitHub Copilot (VSCode 1.102+)
 

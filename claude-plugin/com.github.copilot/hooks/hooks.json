@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "command": "node \"${PLUGIN_ROOT}/src/hooks/ai-readme-session.cjs\" --copilot",
+        "timeoutSec": 30
+      }
+    ],
+    "preToolUse": [
+      {
+        "type": "command",
+        "command": "node \"${PLUGIN_ROOT}/src/hooks/ai-readme-guard.cjs\" --copilot",
+        "timeoutSec": 10
+      }
+    ]
+  }
+}
