@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
+import { existsSync, readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { listPrompts, parseSkill, renderPrompt } from '../../src/core/prompts.js';
 
@@ -38,5 +39,26 @@ describe('MCP prompts from plugin skills', () => {
     const parsed = parseSkill('---\r\nname: x\r\ndescription: "Do a thing"\r\n---\r\n\r\n# Body\r\n');
     assert.strictEqual(parsed.description, 'Do a thing');
     assert.strictEqual(parsed.body, '# Body');
+  });
+});
+
+describe('SKILL.md frontmatter stays strict-YAML safe', () => {
+  // Claude Code reads frontmatter leniently; Copilot CLI uses a strict YAML parser
+  // and skips the whole skill on a plain scalar containing ": " (mapping values are
+  // not allowed in this context). Quote the value or reword it.
+  it('has no ": " inside an unquoted value', () => {
+    const files = [
+      ...readdirSync(SKILLS).map((d) => join(SKILLS, d, 'SKILL.md')),
+      join(process.cwd(), 'clawhub', 'skills', 'SKILL.md'),
+    ].filter((f) => existsSync(f));
+    assert.ok(files.length >= 4);
+    for (const file of files) {
+      const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(file, 'utf8'))?.[1] ?? '';
+      for (const line of fm.split(/\r?\n/)) {
+        const m = /^[A-Za-z][\w-]*:\s+(.+)$/.exec(line);
+        if (!m || /^["'|>]/.test(m[1]!)) continue;
+        assert.doesNotMatch(m[1]!, /: |:$/, `${file}: unquoted value contains ": " -> ${line.slice(0, 80)}`);
+      }
+    }
   });
 });
