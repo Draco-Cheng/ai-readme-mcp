@@ -30,5 +30,5 @@ TypeScript ESM MCP server (Node >=18). Bundled via `tsup`. Tests via `tsx --test
 
 - Over-budget: dominant section (≥40%) → SPLIT; else ≥6 sections → RESTRUCTURE (split dir by feature, needs user confirm); else REWRITE. Dominant check wins over section count.
 
-- Version lives in 6 places — `npm run version:sync` propagates, CI blocks drift. See scripts/AI_README.md.
+- Version lives in 8 places — `npm run version:sync` propagates, CI blocks drift. See scripts/AI_README.md.
 - `release` branch = Claude directory's tracked branch. Advanced ONLY by release.yml after npm publish succeeds — never push it by hand (plugin pins exact npm version; unpublished pin breaks every directory user).

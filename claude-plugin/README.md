@@ -10,8 +10,8 @@ The plugin replaces the manual setup of registering the MCP server and pasting r
 - **Session rules**: a `SessionStart` hook adds the operating rules to each session, so Claude checks the conventions before it changes code.
 - **Edit guard**: a `PreToolUse` hook blocks direct `Write`, `Edit` and `NotebookEdit` calls on files named `AI_README.md`. Claude makes those changes through `update_ai_readme` instead, which validates them and detects conflicts.
 - **Skill (`/ai-readme`)**: audits, compresses or restructures `AI_README.md` files, and helps decide whether a convention is worth recording.
-- **Skill (`/ai-readme:check`)**: checks a diff (branch, staged, a ref range or a PR) against the project's recorded rules and reports violations, cross-file rules where only one side changed, unclear rules and stale rules. Report-only. It does not replace a general code review: bugs, security and style are out of scope.
-- **Skill (`/ai-readme:learn`)**: after a bug fix, decides whether the mistake earns a rule, records it through `update_ai_readme`, and gives a planted-violation diff the `check` skill should catch.
+- **Skill (`/ai-readme:check`)**: checks a diff (branch, staged, a ref range or a PR) against the project's recorded rules and reports violations, cross-file rules where only one side changed, unclear rules and stale rules. Report-only. Claude runs it when you ask for a rule check, not on its own before a push. It does not replace a general code review: bugs, security and style are out of scope.
+- **Skill (`/ai-readme:learn`)**: after a bug fix, decides whether the mistake earns a rule, records it through `update_ai_readme`, and gives a planted-violation diff the `check` skill should catch. It writes rules, so it runs only when you invoke it.
 
 ## What the plugin runs, reads and writes
 
@@ -22,6 +22,16 @@ The plugin replaces the manual setup of registering the MCP server and pasting r
   - A marker file in the plugin's own data folder (`~/.claude/plugins/data/`), never in your project. The session hook writes it the first time it suggests creating an `AI_README.md`, so the suggestion appears only once per project.
 - **Commands the `check` and `learn` skills run**: `git` commands (`diff`, `log`, `show`, `merge-base`, `rev-parse`, and `fetch` to refresh the base branch) and `gh pr diff` / `gh pr view` for a PR target. `git fetch` and `gh` contact your own git remote and GitHub with your existing credentials. Nothing is sent anywhere else.
 - **Hooks**: both hooks are plain Node.js scripts in `src/hooks/`. They read the hook input from Claude Code and print a result. They start no other programs.
+
+## Install
+
+In Claude Code 2.1.275 or later:
+
+```
+/plugin install ai-readme --marketplace Draco-Cheng/ai-readme-mcp
+```
+
+On older versions, run `/plugin marketplace add Draco-Cheng/ai-readme-mcp`, then `/plugin install ai-readme@ai-readme`.
 
 ## Requirements
 

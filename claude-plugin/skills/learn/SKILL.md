@@ -3,6 +3,8 @@ name: learn
 description: Turn a bug fix, incident or review finding into a recorded AI_README rule, so the next agent avoids it and the check skill can catch it. Use after fixing a bug, for "learn from this", "record this lesson", "what rule would have prevented this", or at the end of a post-mortem.
 argument-hint: "[what went wrong, or a commit / PR to learn from]"
 user-invocable: true
+# Writes rules: run only when the user asks, never after every fix on its own.
+disable-model-invocation: true
 allowed-tools:
   - mcp__plugin_ai-readme_ai-readme-manager__get_context_for_file
   - mcp__plugin_ai-readme_ai-readme-manager__update_ai_readme
@@ -75,3 +77,6 @@ apply the diff.
 - The mistake and its root cause, one line each.
 - Rule recorded (README path and the bullet), or "no rule" and why.
 - The planted-violation diff for the check skill.
+- One next-step line when a rule was recorded: the `check` workflow now
+  catches this rule on future diffs, and the planted diff above is a test
+  for it. Suggest it; do not run it.
