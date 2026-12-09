@@ -11,7 +11,6 @@
 
 - [AI_README vs. CLAUDE.md](#-ai_readme-vs-claudemd)
 - [Installation & Setup](#-installation--setup)
-  - [What each install gives you](#what-each-install-gives-you)
   - [For Claude Code (Plugin)](#for-claude-code-plugin-recommended)
   - [For Claude Code (Manual MCP Setup)](#for-claude-code-manual-mcp-setup)
   - [For Cursor](#for-cursor)
@@ -21,6 +20,7 @@
   - [For OpenClaw](#for-openclaw)
   - [Alternative Installation Methods](#alternative-installation-methods)
 - [Quick Start](#-quick-start)
+- [Workflows: check & learn](#-workflows-check--learn)
 - [Manual Creation & Editing](#️-manual-creation--editing)
 - [Configuration (`.aireadme.config.json`)](#️-configuration-aireadmeconfigjson)
 - [Validate & Compress AI_README Files](#️-validate--compress-ai_readme-files)
@@ -175,23 +175,7 @@ Conventions make AI output *consistent*. Recorded lessons make it *not regress*.
 
 ## 🚀 Installation & Setup
 
-### What each install gives you
-
-| | Claude Code plugin | Copilot plugin (Agent Plugins) | MCP server only (any client) |
-|---|---|---|---|
-| 7 MCP tools | ✅ | ✅ | ✅ |
-| `check` / `learn` workflows | ✅ skills | ✅ skills | ✅ as MCP prompts (see below) |
-| `/ai-readme` skill (what is worth recording) | ✅ | ✅ | Copy the skill (see below) |
-| Rules loaded at session start | ✅ `SessionStart` hook | Paste the rules (see [Copilot setup](#for-github-copilot-vscode-1102)) | Paste the rules into `CLAUDE.md` / `AGENTS.md` (shown per client below) |
-| Guard against direct `AI_README.md` edits | ✅ `PreToolUse` hook | ❌ | ❌ MCP has no hooks |
-
-**MCP prompts.** The server exposes `check` and `learn` as MCP prompts, which most clients list as slash commands:
-- Claude Code: `/ai-readme-manager:check (MCP)` in the `/` menu, or type `/mcp__ai-readme-manager__check staged`
-- VS Code Copilot: `/mcp.ai-readme-manager.check`
-
-The prompt text is the same as the plugin's skill. Unlike a skill, a prompt runs only when you invoke it, and its tool calls may ask for permission.
-
-**Skills without the plugin.** The skills are plain `SKILL.md` files in [`claude-plugin/skills/`](claude-plugin/skills/). To use one with a client that reads Agent Skills, copy its folder into that client's skills directory (for Claude Code, `.claude/skills/`). Replace `mcp__plugin_ai-readme_ai-readme-manager__` with `mcp__ai-readme-manager__` in its `allowed-tools`, or use whatever name your client gives the server's tools.
+The plugins (Claude Code, Copilot) add hooks that load the rules at session start and block direct `AI_README.md` edits. Every other setup has no hooks, so you paste the rules into your instructions file yourself. The `check` / `learn` [workflows](#-workflows-check--learn) work in every setup.
 
 ### For Claude Code (Plugin, Recommended)
 
@@ -321,7 +305,7 @@ NEVER edit AI_README.md files directly with Write/Edit/other file-editing tools 
 
 ### For GitHub Copilot (Plugin)
 
-The same `claude-plugin/` folder is also an [Agent Plugins 1.0](https://agent-plugins.org) plugin: it bundles the MCP server and the skills. The hooks are Claude Code only.
+The same `claude-plugin/` folder is also an [Agent Plugins 1.0](https://agent-plugins.org) plugin: it bundles the MCP server, the skills and the same two hooks (session rules and edit guard).
 
 Copilot CLI:
 
@@ -331,8 +315,6 @@ copilot plugin install ai-readme@ai-readme
 ```
 
 Or install straight from the repo: `copilot plugin install Draco-Cheng/ai-readme-mcp:claude-plugin`. In VS Code, install plugins from **Customize** in the Chat side panel.
-
-Still add the rules from the next section (`.github/copilot-instructions.md`), since the plugin cannot load them at session start.
 
 ### For GitHub Copilot (VSCode 1.102+)
 
@@ -542,6 +524,26 @@ In your AI assistant (Claude Code, Cursor, etc.), simply say:
 - After creating new empty AI_README.md files in subdirectories
 - When `get_context_for_file` detects empty AI_README files
 - To batch-process multiple empty AI_README files
+
+---
+
+## 🔁 Workflows: check & learn
+
+Record a rule once, then check every change against it.
+
+- **`check`** - after a change, before you merge. Reports where a diff breaks a recorded rule, citing `<README path>:<line>`. Default target is the current branch; also takes `staged`, `<ref>..<ref>` or `#<pr>`. Not a general code review.
+- **`learn`** - after you fix a bug or get a review finding. Turns the lesson into an AI_README rule, so the next agent avoids it and `check` can catch it.
+
+| Setup | How to run |
+|---|---|
+| Claude Code plugin | `/ai-readme:check`, `/ai-readme:learn` |
+| Copilot plugin | the plugin's `check` / `learn` skills |
+| Claude Code, manual MCP | `/mcp__ai-readme-manager__check staged`, or pick it from the `/` menu |
+| VS Code Copilot, manual MCP | `/mcp.ai-readme-manager.check` |
+
+Without a plugin, both come as MCP prompts. The text is the same as the skill, but a prompt runs only when you invoke it, and its tool calls may ask for permission.
+
+Prefer skills? The skills, including `/ai-readme` (what is worth recording), are plain `SKILL.md` files in [`claude-plugin/skills/`](claude-plugin/skills/). Copy a folder into your client's skills directory (for Claude Code, `.claude/skills/`), and replace `mcp__plugin_ai-readme_ai-readme-manager__` with `mcp__ai-readme-manager__` in its `allowed-tools`.
 
 ---
 

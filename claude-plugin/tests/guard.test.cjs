@@ -11,10 +11,12 @@ const { execFileSync } = require('child_process');
 const path = require('path');
 const R = String.raw;
 
-const HOOK = path.join(__dirname, '..', 'src', 'hooks', 'ai-readme-guard.cjs');
+const HOOKS = path.join(__dirname, '..', 'src', 'hooks');
+const HOOK = path.join(HOOKS, 'claude', 'guard.cjs');
+const COPILOT_HOOK = path.join(HOOKS, 'copilot', 'guard.cjs');
 
-function run(input) {
-  return execFileSync('node', [HOOK], { input }).toString();
+function run(input, hook = HOOK) {
+  return execFileSync('node', [hook], { input }).toString();
 }
 
 function verdict(tool, filePath) {
@@ -62,5 +64,49 @@ for (const [label, input] of [
   console.log((ok ? 'ok  ' : 'FAIL') + '  ' + label.padEnd(16) + 'ALLOW (no crash)');
 }
 
-console.log('\n' + (cases.length + 3 - failed) + '/' + (cases.length + 3) + ' passed');
+// Copilot adapter: camelCase payload with toolArgs, per-client tool names,
+// top-level output. The Claude-compatible PascalCase payload must work too.
+const copilotCases = [
+  ['cli edit', { toolName: 'edit', toolArgs: { path: R`D:\p\AI_README.md` } }, 'DENY'],
+  ['cli create str', { toolName: 'create', toolArgs: JSON.stringify({ path: '/p/AI_README.md' }) }, 'DENY'],
+  ['vscode create', { toolName: 'create_file', toolArgs: { filePath: '/p/src/AI_README.md' } }, 'DENY'],
+  ['multi replace', { toolName: 'multi_replace_string_in_file', toolArgs: { replacements: [{ filePath: 'a.ts' }, { filePath: 'AI_README.md' }] } }, 'DENY'],
+  ['apply_patch', { toolName: 'apply_patch', toolArgs: { input: '*** Begin Patch\n*** Update File: /p/AI_README.md\n@@\n-a\n+b\n*** End Patch' } }, 'DENY'],
+  ['patch string', { toolName: 'apply_patch', toolArgs: '--- a/AI_README.md\n+++ b/AI_README.md\n' }, 'DENY'],
+  ['pascal payload', { tool_name: 'Edit', tool_input: { file_path: '/p/AI_README.md' } }, 'DENY'],
+  ['view allowed', { toolName: 'view', toolArgs: { path: '/p/AI_README.md' } }, 'ALLOW'],
+  ['read_file ok', { toolName: 'read_file', toolArgs: { filePath: '/p/AI_README.md' } }, 'ALLOW'],
+  ['other file', { toolName: 'edit', toolArgs: { path: '/p/README.md' } }, 'ALLOW'],
+  ['content mention', { toolName: 'edit', toolArgs: { path: '/p/README.md', new_str: '--- a/AI_README.md' } }, 'ALLOW'],
+  ['other patch', { toolName: 'apply_patch', toolArgs: { input: '*** Update File: src/a.ts\n' } }, 'ALLOW'],
+  ['bash ignored', { toolName: 'bash', toolArgs: { command: 'echo > AI_README.md' } }, 'ALLOW'],
+];
+
+for (const [label, payload, want] of copilotCases) {
+  const out = run(JSON.stringify(payload), COPILOT_HOOK);
+  let got = 'ALLOW';
+  if (out) {
+    const parsed = JSON.parse(out);
+    // Copilot reads top-level fields, not Claude's wrapper.
+    if (parsed.permissionDecision === 'deny' && parsed.permissionDecisionReason && !parsed.hookSpecificOutput) got = 'DENY';
+    else got = 'BAD-SHAPE';
+  }
+  const ok = got === want;
+  if (!ok) failed++;
+  console.log((ok ? 'ok  ' : 'FAIL') + '  copilot ' + label.padEnd(16) + got);
+}
+
+for (const [label, input] of [['malformed', 'not json'], ['empty', ''], ['null', 'null']]) {
+  let ok;
+  try {
+    ok = run(input, COPILOT_HOOK) === '';
+  } catch (e) {
+    ok = false; // a crashed preToolUse hook denies on Copilot
+  }
+  if (!ok) failed++;
+  console.log((ok ? 'ok  ' : 'FAIL') + '  copilot ' + label.padEnd(16) + 'ALLOW (no crash)');
+}
+
+const total = cases.length + 3 + copilotCases.length + 3;
+console.log('\n' + (total - failed) + '/' + total + ' passed');
 if (failed) process.exit(1);
