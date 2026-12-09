@@ -11,10 +11,12 @@
 
 - [AI_README vs. CLAUDE.md](#-ai_readme-vs-claudemd)
 - [Installation & Setup](#-installation--setup)
+  - [What each install gives you](#what-each-install-gives-you)
   - [For Claude Code (Plugin)](#for-claude-code-plugin-recommended)
   - [For Claude Code (Manual MCP Setup)](#for-claude-code-manual-mcp-setup)
   - [For Cursor](#for-cursor)
-  - [For GitHub Copilot](#for-github-copilot-vscode-1102)
+  - [For GitHub Copilot (Plugin)](#for-github-copilot-plugin)
+  - [For GitHub Copilot (Manual MCP Setup)](#for-github-copilot-vscode-1102)
   - [For Claude Desktop](#for-claude-desktop-application)
   - [For OpenClaw](#for-openclaw)
   - [Alternative Installation Methods](#alternative-installation-methods)
