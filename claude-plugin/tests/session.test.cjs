@@ -1,0 +1,59 @@
+#!/usr/bin/env node
+// Behavior tests for the SessionStart hook's once-per-project nudge.
+
+'use strict';
+
+const { execFileSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const HOOK = path.join(__dirname, '..', 'src', 'hooks', 'ai-readme-session.cjs');
+const NUDGE = 'No AI_README.md at project root';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-readme-session-'));
+const dataDir = path.join(tmp, 'plugin-data');
+const project = path.join(tmp, 'project');
+fs.mkdirSync(project);
+
+function run(cwd) {
+  return execFileSync('node', [HOOK], {
+    cwd,
+    env: { ...process.env, CLAUDE_PLUGIN_DATA: dataDir },
+  }).toString();
+}
+
+let failed = 0;
+function check(name, ok) {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`);
+  if (!ok) failed++;
+}
+
+try {
+  const first = run(project);
+  check('rules always injected', first.includes('AI_README CONVENTIONS ACTIVE'));
+  check('init runs automatically and is announced',
+    first.includes('call init_ai_readme(projectRoot), then') &&
+    first.includes('tell the user which AI_README files you created'));
+  check('first session nudges', first.includes(NUDGE));
+  check('second session stays quiet', !run(project).includes(NUDGE));
+  check('nothing written to the project', fs.readdirSync(project).length === 0);
+  check('marker written to plugin data dir', fs.readdirSync(path.join(dataDir, 'nudge-shown')).length === 1);
+
+  const other = path.join(tmp, 'other');
+  fs.mkdirSync(other);
+  check('other project still nudged', run(other).includes(NUDGE));
+
+  const withReadme = path.join(tmp, 'with-readme');
+  fs.mkdirSync(withReadme);
+  fs.writeFileSync(path.join(withReadme, 'AI_README.md'), '# AI_README\n');
+  check('project with AI_README not nudged', !run(withReadme).includes(NUDGE));
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+if (failed) {
+  console.log(`\n${failed} failed`);
+  process.exit(1);
+}
+console.log('\nall passed');

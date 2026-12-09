@@ -1,6 +1,6 @@
 {
   "name": "ai-readme-mcp",
-  "version": "1.10.7",
+  "version": "1.10.8",
   "description": "MCP server for managing AI_README.md files in projects",
   "type": "module",
   "bin": {
@@ -21,7 +21,7 @@
     "prepublishOnly": "npm run build",
     "version:check": "node scripts/check-versions.cjs",
     "version:sync": "node scripts/sync-versions.cjs",
-    "test:plugin": "node claude-plugin/tests/guard.test.cjs",
+    "test:plugin": "node claude-plugin/tests/guard.test.cjs && node claude-plugin/tests/session.test.cjs",
     "version": "npm run version:sync && git add -A"
   },
   "dependencies": {
