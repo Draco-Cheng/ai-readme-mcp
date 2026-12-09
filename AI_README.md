@@ -6,7 +6,10 @@ TypeScript ESM MCP server (Node >=18). Bundled via `tsup`. Tests via `tsx --test
 - ESM imports need `.js` extensions
 - Zod schemas defined in tool files, NOT in core
 - Tool handlers parse with zod then delegate to core class — no business logic in tool files
-- `compress_ai_readme` uses deterministic regex transforms only — no LLM calls
+- No LLM calls in any tool (compress, get_rules_for_diff) — host model judges
+- Scanner `dot: true` — else `.github/AI_README.md` invisible
+- Init demand ONLY when project has zero READMEs — else agent re-inits a set-up project
+- Stale-reference existence uses `DEFAULT_EXCLUDE_PATTERNS`, NEVER project `excludePatterns` (= "no READMEs here", not "files absent")
 
 
 - Token budget: ONE knob `tokenBudget` (.aireadme.config.json, default 400) — all thresholds/tiers derive from it via `src/core/budget.ts`, never hardcoded.

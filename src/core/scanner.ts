@@ -19,6 +19,11 @@ export const DEFAULT_EXCLUDE_PATTERNS = [
   '**/build/**',
   '**/.next/**',
   '**/coverage/**',
+  // With `dot: true` the scanner walks dot-directories. Claude Code worktrees
+  // hold a full copy of the repo (every AI_README twice), and virtualenvs are
+  // large trees that never hold project conventions.
+  '**/.claude/worktrees/**',
+  '**/.venv/**',
 ];
 
 /**
@@ -65,6 +70,11 @@ export class AIReadmeScanner {
       ignore,
       absolute: false,
       nodir: true,
+      // Dot-directories hold real conventions (.github/ CI rules, .claude/,
+      // .devcontainer/). glob skips them by default, which made a
+      // .github/AI_README.md invisible to every tool. `.git` stays out via
+      // DEFAULT_EXCLUDE_PATTERNS.
+      dot: true,
     });
 
     // Build ReadmeEntry objects

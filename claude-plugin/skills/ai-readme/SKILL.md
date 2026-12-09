@@ -15,6 +15,9 @@ allowed-tools:
 
 Usage: `/ai-readme [audit|context <path>|init|fix]`
 
+Related skills in this plugin: `check` reviews a diff against the recorded rules;
+`learn` turns a bug fix into a rule. This skill maintains the files themselves.
+
 This skill does **not** reimplement the MCP tools. It supplies the two things the tools
 cannot: the judgment call about what deserves recording, and the multi-step flows that
 chain several tools together.
