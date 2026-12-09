@@ -196,7 +196,8 @@ export type ValidationRule =
   | 'empty-content'
   | 'structure'
   | 'redundant-content'
-  | 'filler-language';
+  | 'filler-language'
+  | 'stale-reference';
 
 /**
  * A single compress suggestion for a line
@@ -267,4 +268,51 @@ export interface ValidationResult {
     lines: number;
     characters: number;
   };
+}
+
+/**
+ * One rule from an AI_README: a top-level bullet (with its continuation
+ * lines) or a standalone paragraph/table. The unit a diff is checked against.
+ */
+export interface ReadmeRule {
+  /** 1-based line the rule starts on, for citing it */
+  line: number;
+  /** Nearest heading above the rule ('' before the first heading) */
+  section: string;
+  /** The rule text, continuation lines joined with newlines */
+  text: string;
+}
+
+/**
+ * A path a README (or instruction file) points at that no longer exists.
+ */
+export interface StaleReference {
+  /** File the reference is written in, relative to project root */
+  file: string;
+  /** 1-based line of the reference */
+  line: number;
+  /** The path as written */
+  reference: string;
+}
+
+/**
+ * Rules that apply to a set of changed files: every README covering at least
+ * one of them, each listed once with the files it covers.
+ */
+export interface DiffRules {
+  /** Changed files the rules were collected for */
+  changedFiles: string[];
+  /** Changed files skipped because they match excludePatterns */
+  excludedFiles: string[];
+  readmes: Array<{
+    path: string;
+    /** Changed files this README covers */
+    appliesTo: string[];
+    rules: ReadmeRule[];
+  }>;
+  /** Project-wide agent instruction files present at the root (CLAUDE.md,
+   *  AGENTS.md, ...). Listed, not parsed: their format is free-form. */
+  instructionFiles: string[];
+  /** Paths named in the collected READMEs / instruction files that do not exist */
+  staleReferences: StaleReference[];
 }

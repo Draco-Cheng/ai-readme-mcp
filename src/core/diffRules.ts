@@ -1,0 +1,173 @@
+/**
+ * Collect the rules a set of changed files must follow.
+ *
+ * Built for reviewing a diff against AI_README conventions. Doing that with
+ * get_context_for_file means one call per directory, and every call repeats
+ * the whole parent chain (the root README comes back once per directory).
+ * Here each README is returned ONCE, split into rules, with the changed files
+ * it covers -- the reviewer decides which rules apply; this module never
+ * judges, and never calls an LLM.
+ */
+
+import { existsSync } from 'fs';
+import { readFile } from 'fs/promises';
+import { join } from 'path';
+import { minimatch } from 'minimatch';
+import { simpleGit } from 'simple-git';
+import { AIReadmeScanner, DEFAULT_EXCLUDE_PATTERNS } from './scanner.js';
+import { ContextRouter } from './router.js';
+import { parseRules } from './rules.js';
+import { findStaleReferences, listProjectPaths } from './references.js';
+import type { DiffRules, StaleReference } from '../types/index.js';
+
+/**
+ * Root-level agent instruction files. They hold project rules too (a
+ * CLAUDE.md "always update the changelog"), but in no fixed format, so they
+ * are listed for the reviewer to read rather than parsed into rules.
+ */
+export const INSTRUCTION_FILES = [
+  'CLAUDE.md',
+  'AGENTS.md',
+  'GEMINI.md',
+  '.github/copilot-instructions.md',
+  '.cursorrules',
+];
+
+const lines = (out: string) =>
+  out
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+/**
+ * Changed files from git, relative to projectRoot.
+ *
+ * With `base`: everything the branch changed since it left `base`
+ * (`base...HEAD`), plus uncommitted and untracked work when
+ * `includeUncommitted`. Without `base`: uncommitted and untracked work only.
+ */
+export async function changedFilesFromGit(
+  projectRoot: string,
+  base?: string,
+  includeUncommitted = true
+): Promise<string[]> {
+  const git = simpleGit(projectRoot);
+  const files = new Set<string>();
+  // `--relative`: git diff prints paths from the repo root, while ls-files prints
+  // them from the cwd. When projectRoot is a subdirectory (a monorepo package),
+  // mixing the two left repo-root paths that match no README, so their rules
+  // were silently dropped. --relative also drops files outside projectRoot.
+  if (base) {
+    for (const f of lines(await git.diff(['--name-only', '--relative', `${base}...HEAD`]))) files.add(f);
+  }
+  if (!base || includeUncommitted) {
+    for (const f of lines(await git.diff(['--name-only', '--relative', 'HEAD']))) files.add(f);
+    for (const f of lines(await git.raw(['ls-files', '--others', '--exclude-standard']))) files.add(f);
+  }
+  return [...files].sort();
+}
+
+export async function collectDiffRules(
+  projectRoot: string,
+  files: string[],
+  excludePatterns: string[]
+): Promise<DiffRules> {
+  const normalized = [...new Set(files.map((f) => f.replace(/\\/g, '/').replace(/^\.\//, '')))].sort();
+  const excludedFiles = normalized.filter((f) =>
+    excludePatterns.some((p) => minimatch(f, p, { dot: true }))
+  );
+  const changedFiles = normalized.filter((f) => !excludedFiles.includes(f));
+
+  const scanner = new AIReadmeScanner(projectRoot, { excludePatterns, cacheContent: true });
+  const router = new ContextRouter(await scanner.scan());
+
+  // README path -> changed files it covers, in first-seen order.
+  const coverage = new Map<string, { content: string; files: string[]; level: number }>();
+  for (const file of changedFiles) {
+    for (const ctx of await router.getContextForPath(file, true)) {
+      const entry = coverage.get(ctx.path) ?? {
+        content: ctx.content,
+        files: [],
+        level: ctx.path.split('/').length - 1,
+      };
+      entry.files.push(file);
+      coverage.set(ctx.path, entry);
+    }
+  }
+
+  // Root first, then deeper: a reviewer reads general rules before the
+  // narrower ones that refine them.
+  const ordered = [...coverage.entries()].sort(
+    (a, b) => a[1].level - b[1].level || a[0].localeCompare(b[0])
+  );
+
+  const readmes = ordered.map(([path, { content, files: appliesTo }]) => ({
+    path,
+    // A README covering every changed file says so with one '*', not a list
+    // that repeats the whole diff for the root README.
+    appliesTo: appliesTo.length === changedFiles.length && changedFiles.length > 1 ? ['*'] : appliesTo,
+    rules: parseRules(content),
+  }));
+
+  const instructionFiles = INSTRUCTION_FILES.filter((f) => existsSync(join(projectRoot, f)));
+
+  const projectPaths = await listProjectPaths(projectRoot, DEFAULT_EXCLUDE_PATTERNS);
+  const staleReferences: StaleReference[] = [];
+  for (const [path, { content }] of ordered) {
+    staleReferences.push(...findStaleReferences(path, content, projectPaths));
+  }
+  for (const f of instructionFiles) {
+    const content = await readFile(join(projectRoot, f), 'utf-8');
+    staleReferences.push(...findStaleReferences(f, content, projectPaths));
+  }
+
+  return { changedFiles, excludedFiles, readmes, instructionFiles, staleReferences };
+}
+
+/** Compact markdown for the model: each README once, each rule with its line. */
+export function formatDiffRules(result: DiffRules): string {
+  const out: string[] = [];
+  out.push(`## Rules for ${result.changedFiles.length} changed file(s)`);
+  out.push('');
+  if (result.changedFiles.length === 0) {
+    out.push('_No changed files (after excludePatterns). Nothing to check._');
+    return out.join('\n');
+  }
+  out.push('Changed: ' + result.changedFiles.map((f) => `\`${f}\``).join(', '));
+  if (result.excludedFiles.length) {
+    out.push('Excluded by excludePatterns: ' + result.excludedFiles.map((f) => `\`${f}\``).join(', '));
+  }
+  out.push('');
+  out.push(
+    'Each rule below is a candidate, not a finding. Decide per rule whether the diff touches what it is about; ' +
+      'most will not apply. Cite a rule as `<README path>:<line>`.'
+  );
+
+  for (const readme of result.readmes) {
+    out.push('');
+    const scope = readme.appliesTo[0] === '*' ? 'all changed files' : readme.appliesTo.map((f) => `\`${f}\``).join(', ');
+    out.push(`### ${readme.path} (applies to: ${scope})`);
+    let lastSection: string | null = null;
+    for (const rule of readme.rules) {
+      if (rule.section !== lastSection) {
+        if (rule.section) out.push(`#### ${rule.section}`);
+        lastSection = rule.section;
+      }
+      out.push(`[L${rule.line}] ${rule.text}`);
+    }
+  }
+
+  if (result.instructionFiles.length) {
+    out.push('');
+    out.push('### Instruction files (not parsed; read them for project-wide rules)');
+    for (const f of result.instructionFiles) out.push(`- \`${f}\``);
+  }
+
+  if (result.staleReferences.length) {
+    out.push('');
+    out.push('### Stale references (the rule names a path that does not exist)');
+    for (const s of result.staleReferences) out.push(`- ${s.file}:${s.line} \`${s.reference}\``);
+  }
+
+  return out.join('\n');
+}

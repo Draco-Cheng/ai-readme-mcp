@@ -170,3 +170,43 @@ Both versions are preserved:
 ---
 
 **Note:** This is an active area of research. Findings may change as LLM capabilities evolve.
+
+---
+
+## Decision 002: Checking Diffs Against AI_README Rules
+
+**Date:** 2026-12
+**Status:** Implemented, unreleased
+**Current Implementation:** `get_rules_for_diff` tool + `check` and `learn` plugin skills
+
+### Background
+
+The server covered recording conventions (`update_ai_readme`) and injecting them before edits (`get_context_for_file`, SessionStart hook). Nothing verified afterwards that a change followed them. Getting the rules into context is not the same as obeying them: the model can read a rule and still break it, and edits made by people or by agents without this server never see the rules at all.
+
+### Decisions
+
+1. **The tool collects, the skill judges.** `get_rules_for_diff` is deterministic: changed files -> covering READMEs -> rules. No LLM call, same as `compress_ai_readme`. Judging whether a diff breaks a rule is the host model's job, in the `check` skill. The server needs no API key and costs nothing to run.
+2. **One bullet = one rule.** The writing guide already defines a bullet as one fact, so the parser follows the format instead of inventing one. Paragraphs and tables outside bullets are rules too.
+3. **Each README once.** Reviewing with `get_context_for_file` meant one call per directory, each repeating the parent chain.
+4. **Only project rules.** `check` deliberately ignores generic bugs, security and style. Those belong to general reviewers, and keeping them out is what keeps AI_README files short.
+5. **Report-only, warn not block.** LLM judgment is not deterministic; a gate that flips between runs gets bypassed.
+6. **Instruction files are listed, not parsed.** CLAUDE.md / AGENTS.md hold project rules in no fixed format.
+
+### Measured
+
+- Planted-violation trial (5 violations + 1 out-of-scope decoy, run by an agent that did not know what was planted): 5/5 caught; the decoy, a hard-coded key, was correctly left to a security review.
+- On a real 40-README monorepo, stale-reference checking found 3 real broken paths and 0 false positives, after three rounds of narrowing:
+  - Resolution relative to parent directories and by path tail: deep READMEs write paths relative to the app root.
+  - Existence checked against `DEFAULT_EXCLUDE_PATTERNS` only. A project's `excludePatterns` means "find no READMEs here", not "these files do not exist".
+  - Lines recording a rename, and one-segment directories (`order/` is often a storage prefix), are skipped.
+
+### Related fixes in the same change
+
+- The scanner now passes `dot: true` to glob. `.github/AI_README.md` was invisible to every tool.
+- `get_context_for_file` demands `init_ai_readme` only when the project has NO AI_README at all. A path that no README covers now gets a one-line note instead of "STOP, call init".
+
+### Open
+
+- A pre-push reminder (a Claude Code PreToolUse hook on `git push`, warn-only) is not built yet.
+- "Required evidence" sections (for example, "a migration change needs a downgrade") would let `check` verify risk-tier rules. This needs a format decision.
+- The `check` skill's accuracy needs a repeatable eval set: planted-violation diffs with answer keys, plus clean diffs, each run N times. `learn` already emits one planted diff per recorded rule.

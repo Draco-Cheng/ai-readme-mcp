@@ -836,6 +836,37 @@ Gets relevant AI_README context for a specific file path.
 }
 ```
 
+### `get_rules_for_diff`
+
+Lists the AI_README rules that apply to a set of changed files, for reviewing a diff against project conventions. Each README covering a changed file is returned once, split into rules (one top-level bullet = one rule) that can be cited as `<README path>:<line>`. Deterministic, no LLM call: it does not judge whether the diff breaks a rule. The `check` skill does that.
+
+```typescript
+// Parameters
+{
+  projectRoot: string;           // Required: Project root directory
+  files?: string[];              // Optional: changed files (relative). When given, git is not consulted
+  base?: string;                 // Optional: git ref, e.g. "origin/main" -> files changed since base...HEAD
+  includeUncommitted?: boolean;  // Optional: with base, also uncommitted + untracked files (default: true)
+  excludePatterns?: string[];    // Optional: Glob patterns to exclude
+}
+// Neither files nor base: uncommitted + untracked work only.
+
+// Returns (formatted as markdown for the model)
+{
+  changedFiles: string[];
+  excludedFiles: string[];       // changed files skipped by excludePatterns
+  readmes: Array<{
+    path: string;
+    appliesTo: string[];         // changed files it covers; ['*'] = all of them
+    rules: Array<{ line: number; section: string; text: string }>;
+  }>;
+  instructionFiles: string[];    // root CLAUDE.md / AGENTS.md / ... present (listed, not parsed)
+  staleReferences: Array<{ file: string; line: number; reference: string }>;
+}
+```
+
+Why a separate tool: reviewing a diff with `get_context_for_file` takes one call per directory, and each call repeats the whole parent chain (the root README comes back once per directory). In a 14-file trial on a real monorepo this returned 6 READMEs once each instead.
+
 ### `update_ai_readme`
 
 Update an AI_README.md file with specified operations.
@@ -962,6 +993,8 @@ Initialize and populate empty AI_README files in your project.
 ### `validate_ai_readmes`
 
 Validate all AI_README.md files in your project for quality and token efficiency.
+
+Also reports **stale references** (`stale-reference`, warning): a path a README names in backticks or in a `See <path>` pointer that matches no file or directory in the project. Resolution is generous (relative to the README, any parent directory, or a shortened tail of a real path), and rename notes ("`a.py` became `b.py`") are skipped, so a warning means the path is gone. Only paths with an extension or a trailing `/` and at least two segments are checked.
 
 ```typescript
 // Parameters

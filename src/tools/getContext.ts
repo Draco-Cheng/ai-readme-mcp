@@ -74,7 +74,12 @@ export async function getContextForFile(input: GetContextInput) {
 
   // Check for empty AI_README files
   const hasEmptyReadmes = contexts.some(ctx => !ctx.content || ctx.content.trim().length === 0);
-  const hasNoReadmes = contexts.length === 0;
+  // "Missing" means the PROJECT has none, not that none covers this path. A
+  // project with READMEs elsewhere (or includeRoot:false on a directory with no
+  // README of its own) used to get the STOP/init demand too, steering the
+  // agent into re-initializing a project that was already set up.
+  const hasNoReadmes = index.readmes.length === 0;
+  const noneCoverPath = contexts.length === 0 && !hasNoReadmes;
 
   // Format the response with a helpful prompt template
   const formattedContexts = contexts.map((ctx) => ({
@@ -97,6 +102,11 @@ export async function getContextForFile(input: GetContextInput) {
     promptText += `\`\`\`\n\n`;
     promptText += `Do NOT proceed with the original task until AI_README files are populated.\n\n`;
     promptText += `---\n\n`;
+  }
+
+  if (noneCoverPath) {
+    promptText += `_No AI_README covers this path (${index.readmes.length} exist elsewhere in the project). Proceed; record a convention with update_ai_readme if this area needs one._
+`;
   }
 
   // Filter out empty contexts (content with only whitespace)

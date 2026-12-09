@@ -2,9 +2,10 @@ import { z } from 'zod';
 import { readFile } from 'fs/promises';
 import { join, isAbsolute } from 'path';
 import { ReadmeValidator } from '../core/validator.js';
-import { AIReadmeScanner, resolveExcludePatterns } from '../core/scanner.js';
+import { AIReadmeScanner, resolveExcludePatterns, DEFAULT_EXCLUDE_PATTERNS } from '../core/scanner.js';
 import { pickWritingGuideTier, renderWritingGuide } from '../core/writingGuide.js';
 import { diagnoseOverBudget } from '../core/overBudgetGuidance.js';
+import { findStaleReferences, listProjectPaths } from '../core/references.js';
 import type { ValidationConfig } from '../types/index.js';
 import { DEFAULT_VALIDATION_CONFIG } from '../types/index.js';
 
@@ -142,8 +143,26 @@ export async function validateAIReadmes(input: ValidateInput) {
 
     // Validate each README
     const results = [];
+    const projectPaths = await listProjectPaths(projectRoot, DEFAULT_EXCLUDE_PATTERNS);
     for (const readme of index.readmes) {
       const result = await validator.validate(readme.path);
+      // Stale references need the project tree, which the validator (one file
+      // at a time) does not have, so they are checked here.
+      try {
+        const content = await readFile(join(projectRoot, readme.path), 'utf-8');
+        for (const ref of findStaleReferences(readme.path, content, projectPaths)) {
+          result.issues.push({
+            type: 'warning',
+            rule: 'stale-reference',
+            line: ref.line,
+            message: `\`${ref.reference}\` matches no file or directory in the project`,
+            suggestion: 'Point the rule at the current path, or drop it if the file is gone, via update_ai_readme',
+          });
+          result.valid = false;
+        }
+      } catch {
+        // Unreadable file: the validator already reported it.
+      }
       results.push(result);
     }
 

@@ -40,6 +40,11 @@ import {
   type CompressInput,
 } from "./tools/compress.js";
 import {
+  getRulesForDiff,
+  rulesForDiffSchema,
+  type RulesForDiffInput,
+} from "./tools/rulesForDiff.js";
+import {
   resolveVerbosity,
   serverInstructions,
   getContextDescription,
@@ -130,6 +135,26 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
           "USE dryRun:true FIRST to preview changes before writing.",
         ].join("\n"),
         inputSchema: zodToJsonSchema(compressSchema),
+      },
+      {
+        name: "get_rules_for_diff",
+        description: [
+          "List the AI_README rules that apply to a set of changed files, for reviewing a diff against project conventions.",
+          "",
+          "WHEN TO CALL:",
+          "- Reviewing a branch, a PR or staged work against AI_README conventions (e.g. the /ai-readme check skill).",
+          "- Before pushing, to see which recorded rules the change falls under.",
+          "",
+          "WHAT IT RETURNS (deterministic, no LLM call):",
+          "- Every AI_README covering at least one changed file, ONCE, split into rules: one top-level bullet = one rule, cited as <README path>:<line>, grouped by section.",
+          "- Which changed files each README covers.",
+          "- Root instruction files (CLAUDE.md, AGENTS.md, ...) to read as well; they are listed, not parsed.",
+          "- Stale references: paths those files name that no longer exist.",
+          "",
+          "It does NOT judge whether the diff breaks a rule. Most listed rules will not apply; decide per rule.",
+          "Prefer this over calling get_context_for_file once per directory, which repeats the parent chain every call.",
+        ].join("\n"),
+        inputSchema: zodToJsonSchema(rulesForDiffSchema),
       },
       {
         name: "init_ai_readme",
@@ -238,6 +263,19 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       };
     }
 
+    if (name === "get_rules_for_diff") {
+      const input = rulesForDiffSchema.parse(args) as RulesForDiffInput;
+      const result = await getRulesForDiff(input);
+      return {
+        content: [
+          {
+            type: "text",
+            text: result.formattedPrompt,
+          },
+        ],
+      };
+    }
+
     if (name === "compress_ai_readme") {
       const input = compressSchema.parse(args) as CompressInput;
       const result = await compressAIReadme(input);
@@ -272,7 +310,7 @@ async function main() {
 
   console.error("AI_README MCP Server started");
   console.error(
-    "Available tools: discover_ai_readmes, get_context_for_file, update_ai_readme, validate_ai_readmes, init_ai_readme, compress_ai_readme"
+    "Available tools: discover_ai_readmes, get_context_for_file, get_rules_for_diff, update_ai_readme, validate_ai_readmes, init_ai_readme, compress_ai_readme"
   );
 }
 

@@ -10,6 +10,8 @@ The plugin replaces the manual setup of registering the MCP server and pasting r
 - **Session rules**: a `SessionStart` hook adds the operating rules to each session, so Claude checks the conventions before it changes code.
 - **Edit guard**: a `PreToolUse` hook blocks direct `Write`, `Edit` and `NotebookEdit` calls on files named `AI_README.md`. Claude makes those changes through `update_ai_readme` instead, which validates them and detects conflicts.
 - **Skill (`/ai-readme`)**: audits, compresses or restructures `AI_README.md` files, and helps decide whether a convention is worth recording.
+- **Skill (`/ai-readme:check`)**: checks a diff (branch, staged, a ref range or a PR) against the project's recorded rules and reports violations, cross-file rules where only one side changed, unclear rules and stale rules. Report-only. It does not replace a general code review: bugs, security and style are out of scope.
+- **Skill (`/ai-readme:learn`)**: after a bug fix, decides whether the mistake earns a rule, records it through `update_ai_readme`, and gives a planted-violation diff the `check` skill should catch.
 
 ## What the plugin runs, reads and writes
 
