@@ -3,9 +3,9 @@
 Release tooling. `.cjs` because root package.json is `"type": "module"`.
 
 ## Version sync
-- Version lives in 8 places; `package.json` is source of truth.
+- Version lives in 9 checked spots; `package.json` is source of truth.
 - `npm version` auto-runs sync via the `version` script — synced files land in the same commit + tag.
-- `claude-plugin/.mcp.json` npx pin breaks users if it names an unpublished version (others only mislabel).
+- npx pins (`claude-plugin/.mcp.json`, `claude-plugin/mcp.json`, clawhub setup snippets) break users if stale or unpublished; others only mislabel.
 - sync rewrites by regex, not JSON round-trip — round-trip reformats hand-edited files into the diff.
 
 ## Release

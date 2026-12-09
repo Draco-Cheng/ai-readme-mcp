@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Version lives in 8 places. package.json is the source of truth.
+// Version lives in 9 places. package.json is the source of truth.
 //
 // The npx pins in claude-plugin/.mcp.json (Claude Code) and claude-plugin/mcp.json
 // (Agent Plugins) are the dangerous ones: the others only mislabel, but a stale
@@ -28,6 +28,11 @@ const checks = [
     const args = json('claude-plugin/.mcp.json').mcpServers['ai-readme-manager'].args;
     const spec = args.find((a) => a.startsWith('ai-readme-mcp@'));
     return spec && spec.split('@').pop();
+  }],
+  ['clawhub/skills/SKILL.md (setup pins)', () => {
+    const pins = [...read('clawhub/skills/SKILL.md').matchAll(/ai-readme-mcp@([0-9][0-9A-Za-z.+-]*)/g)].map((m) => m[1]);
+    // Every pin must match; report the first stale one, or the shared value.
+    return pins.find((v) => v !== expected) || pins[0];
   }],
   ['claude-plugin/plugin.json (Agent Plugins)', () => json('claude-plugin/plugin.json').version],
   ['claude-plugin/mcp.json (npx pin)', () => {

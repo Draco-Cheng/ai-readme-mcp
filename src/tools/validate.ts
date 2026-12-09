@@ -145,7 +145,10 @@ export async function validateAIReadmes(input: ValidateInput) {
     const results = [];
     const projectPaths = await listProjectPaths(projectRoot, DEFAULT_EXCLUDE_PATTERNS);
     for (const readme of index.readmes) {
-      const result = await validator.validate(readme.path);
+      // readme.path is relative to projectRoot; reading it bare resolved it
+      // against the server's cwd. Validate the real file, report the relative path.
+      const result = await validator.validate(join(projectRoot, readme.path));
+      result.filePath = readme.path;
       // Stale references need the project tree, which the validator (one file
       // at a time) does not have, so they are checked here.
       try {

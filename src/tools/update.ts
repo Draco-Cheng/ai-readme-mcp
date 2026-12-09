@@ -6,6 +6,7 @@ import { ReadmeValidator } from '../core/validator.js';
 import { pickWritingGuideTier, renderWritingGuide } from '../core/writingGuide.js';
 import { buildOverBudgetGuidance } from '../core/overBudgetGuidance.js';
 import { DEFAULT_VALIDATION_CONFIG } from '../types/index.js';
+import { resolveInProject } from '../core/paths.js';
 
 /**
  * Zod schema for update operation
@@ -43,7 +44,7 @@ const updateOperationSchema = z.object({
  * Zod schema for update_ai_readme tool
  */
 export const updateSchema = z.object({
-  readmePath: z.string().describe('Path to the AI_README.md file to update'),
+  readmePath: z.string().describe('Path to the AI_README.md file to update: relative to projectRoot, or absolute'),
   projectRoot: z
     .string()
     .describe('Project root directory. Config (.aireadme.config.json) is read from here.'),
@@ -77,14 +78,16 @@ export type UpdateInput = z.infer<typeof updateSchema>;
  */
 export async function updateAIReadme(input: UpdateInput) {
   const { readmePath, projectRoot, operations } = input;
+  // Read and write against projectRoot, but keep readmePath as given for messages.
+  const filePath = resolveInProject(projectRoot, readmePath);
 
   // Snapshot pre-edit health so we can distinguish "AI made it worse" from
   // "file was already broken before this edit" — phrasing changes accordingly.
   const config = await ReadmeValidator.loadConfig(projectRoot);
   const tokenBudget = config?.tokenBudget ?? DEFAULT_VALIDATION_CONFIG.tokenBudget;
   const preValidator = new ReadmeValidator(config || undefined);
-  const before = existsSync(readmePath)
-    ? await preValidator.validate(readmePath).catch(() => null)
+  const before = existsSync(filePath)
+    ? await preValidator.validate(filePath).catch(() => null)
     : null;
   const beforeScore = before?.score ?? 100;
   const beforeTokens = before?.stats?.tokens ?? 0;
@@ -92,7 +95,7 @@ export async function updateAIReadme(input: UpdateInput) {
   const updater = new ReadmeUpdater();
 
   // Perform update
-  const result = await updater.update(readmePath, operations as UpdateOperation[]);
+  const result = await updater.update(filePath, operations as UpdateOperation[]);
 
   if (!result.success) {
     return {
@@ -106,7 +109,7 @@ export async function updateAIReadme(input: UpdateInput) {
   // Auto-validate after update
   try {
     const validator = new ReadmeValidator(config || undefined);
-    const validation = await validator.validate(readmePath);
+    const validation = await validator.validate(filePath);
 
     // Collect validation warnings
     const warnings = validation.issues
@@ -151,7 +154,7 @@ export async function updateAIReadme(input: UpdateInput) {
     if (tier === 'full') {
       const splitThreshold =
         config?.sectionSplitThreshold ?? DEFAULT_VALIDATION_CONFIG.sectionSplitThreshold;
-      const content = await readFile(readmePath, 'utf-8').catch(() => '');
+      const content = await readFile(filePath, 'utf-8').catch(() => '');
       fullTierGuidance = buildOverBudgetGuidance(
         readmePath,
         content,
