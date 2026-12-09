@@ -7,8 +7,11 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
   CallToolRequestSchema,
+  GetPromptRequestSchema,
+  ListPromptsRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
+import { listPrompts, renderPrompt } from "./core/prompts.js";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { readFileSync, existsSync } from "fs";
 import { fileURLToPath } from "url";
@@ -82,12 +85,38 @@ const server = new Server(
   {
     capabilities: {
       tools: {},
+      prompts: {},
     },
     instructions: serverInstructions(verbosity),
   }
 );
 
 // Register tool: list_tools
+// Workflow prompts (check, learn), read from the plugin's SKILL.md files.
+// Shipped in the npm package; ../ resolves from both src/ and dist/.
+const skillsDir = join(__dirname, "../claude-plugin/skills");
+
+server.setRequestHandler(ListPromptsRequestSchema, async () => ({
+  prompts: listPrompts(skillsDir),
+}));
+
+server.setRequestHandler(GetPromptRequestSchema, async (request) => {
+  const { name, arguments: args } = request.params;
+  const prompt = renderPrompt(skillsDir, name, args ?? {});
+  if (!prompt) {
+    throw new Error(`Unknown prompt: ${name}`);
+  }
+  return {
+    description: prompt.description,
+    messages: [
+      {
+        role: "user",
+        content: { type: "text", text: prompt.text },
+      },
+    ],
+  };
+});
+
 server.setRequestHandler(ListToolsRequestSchema, async () => {
   return {
     tools: [

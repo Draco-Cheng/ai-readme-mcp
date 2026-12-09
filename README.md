@@ -172,6 +172,24 @@ Conventions make AI output *consistent*. Recorded lessons make it *not regress*.
 
 ## 🚀 Installation & Setup
 
+### What each install gives you
+
+| | Plugin (Claude Code) | MCP server only (any client) |
+|---|---|---|
+| 7 MCP tools | ✅ | ✅ |
+| `check` / `learn` workflows | ✅ as skills: `/ai-readme:check`, `/ai-readme:learn` | ✅ as MCP prompts (see below) |
+| `/ai-readme` skill (what is worth recording) | ✅ | Copy the skill (see below) |
+| Rules loaded at session start | ✅ `SessionStart` hook | Paste the rules into `CLAUDE.md` / `AGENTS.md` (shown per client below) |
+| Guard against direct `AI_README.md` edits | ✅ `PreToolUse` hook | ❌ MCP has no hooks |
+
+**MCP prompts.** The server exposes `check` and `learn` as MCP prompts, which most clients list as slash commands:
+- Claude Code: `/ai-readme-manager:check (MCP)` in the `/` menu, or type `/mcp__ai-readme-manager__check staged`
+- VS Code Copilot: `/mcp.ai-readme-manager.check`
+
+The prompt text is the same as the plugin's skill. Unlike a skill, a prompt runs only when you invoke it, and its tool calls may ask for permission.
+
+**Skills without the plugin.** The skills are plain `SKILL.md` files in [`claude-plugin/skills/`](claude-plugin/skills/). To use one with a client that reads Agent Skills, copy its folder into that client's skills directory (for Claude Code, `.claude/skills/`). Replace `mcp__plugin_ai-readme_ai-readme-manager__` with `mcp__ai-readme-manager__` in its `allowed-tools`, or use whatever name your client gives the server's tools.
+
 ### For Claude Code (Plugin, Recommended)
 
 Install the plugin from inside Claude Code:

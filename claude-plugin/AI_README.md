@@ -16,3 +16,4 @@ Claude Code plugin: bundles the MCP server + hooks + skill. Separate from `clawh
 - Markers go in `CLAUDE_PLUGIN_DATA`, keyed by project path hash — NEVER in the user's repo (left an untracked `.claude/` in every project).
 - Auto-init on purpose: missing AI_README → Claude runs `init_ai_readme` without asking, then tells user which files it created + they can delete them. Do NOT soften to "offer" — most users never read setup docs; an un-initialized plugin looks broken.
 - Skill delegates to MCP tools only; no reimplemented file logic, no Write/Edit in `allowed-tools`.
+- `check`/`learn` SKILL.md bodies ARE the MCP prompts too (read at runtime, npm ships `claude-plugin/skills`) — write them client-neutral, never plugin-only steps. See src/core/prompts.ts.
