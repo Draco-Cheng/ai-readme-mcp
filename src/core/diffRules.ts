@@ -10,8 +10,8 @@
  */
 
 import { existsSync } from 'fs';
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { open, readFile } from 'fs/promises';
+import { basename, join } from 'path';
 import { minimatch } from 'minimatch';
 import { simpleGit } from 'simple-git';
 import { AIReadmeScanner, DEFAULT_EXCLUDE_PATTERNS } from './scanner.js';
@@ -50,9 +50,10 @@ export async function changedFilesFromGit(
   projectRoot: string,
   base?: string,
   includeUncommitted = true
-): Promise<string[]> {
+): Promise<{ files: string[]; untracked: string[] }> {
   const git = simpleGit(projectRoot);
   const files = new Set<string>();
+  const untracked = new Set<string>();
   // `--relative`: git diff prints paths from the repo root, while ls-files prints
   // them from the cwd. When projectRoot is a subdirectory (a monorepo package),
   // mixing the two left repo-root paths that match no README, so their rules
@@ -62,28 +63,68 @@ export async function changedFilesFromGit(
   }
   if (!base || includeUncommitted) {
     for (const f of lines(await git.diff(['--name-only', '--relative', 'HEAD']))) files.add(f);
-    for (const f of lines(await git.raw(['ls-files', '--others', '--exclude-standard']))) files.add(f);
+    for (const f of lines(await git.raw(['ls-files', '--others', '--exclude-standard']))) {
+      files.add(f);
+      untracked.add(f);
+    }
   }
-  return [...files].sort();
+  return { files: [...files].sort(), untracked: [...untracked].sort() };
 }
+
+/**
+ * Same test git uses: a NUL byte in the first 8000 bytes means binary. Crash
+ * dumps and images carry no text a rule could be about, and their paths pull
+ * in READMEs for nothing. A deleted or unreadable file is not binary.
+ */
+async function isBinary(projectRoot: string, file: string): Promise<boolean> {
+  let handle;
+  try {
+    handle = await open(join(projectRoot, file), 'r');
+    const buf = Buffer.alloc(8000);
+    const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
+    return buf.subarray(0, bytesRead).includes(0);
+  } catch {
+    return false;
+  } finally {
+    await handle?.close();
+  }
+}
+
+const isReadme = (file: string) => basename(file).toLowerCase() === 'ai_readme.md';
 
 export async function collectDiffRules(
   projectRoot: string,
   files: string[],
-  excludePatterns: string[]
+  excludePatterns: string[],
+  untracked: string[] = []
 ): Promise<DiffRules> {
   const normalized = [...new Set(files.map((f) => f.replace(/\\/g, '/').replace(/^\.\//, '')))].sort();
   const excludedFiles = normalized.filter((f) =>
     excludePatterns.some((p) => minimatch(f, p, { dot: true }))
   );
   const changedFiles = normalized.filter((f) => !excludedFiles.includes(f));
+  const untrackedSet = new Set(untracked.map((f) => f.replace(/\\/g, '/').replace(/^\.\//, '')));
+  const untrackedFiles = changedFiles.filter((f) => untrackedSet.has(f));
+
+  // An edited AI_README is checked by validate_ai_readmes (format, budget,
+  // stale paths), and update_ai_readme already ran conflict detection on it.
+  // Routing it would pull in the whole parent chain -- code rules that do not
+  // apply to editing a README (a two-README change once cost ~10k tokens).
+  const changedReadmes = changedFiles.filter(isReadme);
+  const binaryFiles: string[] = [];
+  const routed: string[] = [];
+  for (const f of changedFiles) {
+    if (isReadme(f)) continue;
+    if (await isBinary(projectRoot, f)) binaryFiles.push(f);
+    else routed.push(f);
+  }
 
   const scanner = new AIReadmeScanner(projectRoot, { excludePatterns, cacheContent: true });
   const router = new ContextRouter(await scanner.scan());
 
   // README path -> changed files it covers, in first-seen order.
   const coverage = new Map<string, { content: string; files: string[]; level: number }>();
-  for (const file of changedFiles) {
+  for (const file of routed) {
     for (const ctx of await router.getContextForPath(file, true)) {
       const entry = coverage.get(ctx.path) ?? {
         content: ctx.content,
@@ -105,7 +146,7 @@ export async function collectDiffRules(
     path,
     // A README covering every changed file says so with one '*', not a list
     // that repeats the whole diff for the root README.
-    appliesTo: appliesTo.length === changedFiles.length && changedFiles.length > 1 ? ['*'] : appliesTo,
+    appliesTo: appliesTo.length === routed.length && routed.length > 1 ? ['*'] : appliesTo,
     rules: parseRules(content),
   }));
 
@@ -116,12 +157,31 @@ export async function collectDiffRules(
   for (const [path, { content }] of ordered) {
     staleReferences.push(...findStaleReferences(path, content, projectPaths));
   }
+  // An edited README is exactly where a newly broken path would be.
+  for (const f of changedReadmes) {
+    if (coverage.has(f)) continue;
+    try {
+      const content = await readFile(join(projectRoot, f), 'utf-8');
+      staleReferences.push(...findStaleReferences(f, content, projectPaths));
+    } catch {
+      // Deleted in this diff: nothing to check.
+    }
+  }
   for (const f of instructionFiles) {
     const content = await readFile(join(projectRoot, f), 'utf-8');
     staleReferences.push(...findStaleReferences(f, content, projectPaths));
   }
 
-  return { changedFiles, excludedFiles, readmes, instructionFiles, staleReferences };
+  return {
+    changedFiles,
+    excludedFiles,
+    untrackedFiles,
+    binaryFiles,
+    changedReadmes,
+    readmes,
+    instructionFiles,
+    staleReferences,
+  };
 }
 
 /** Compact markdown for the model: each README once, each rule with its line. */
@@ -133,9 +193,29 @@ export function formatDiffRules(result: DiffRules): string {
     out.push('_No changed files (after excludePatterns). Nothing to check._');
     return out.join('\n');
   }
-  out.push('Changed: ' + result.changedFiles.map((f) => `\`${f}\``).join(', '));
+  const untracked = new Set(result.untrackedFiles);
+  const skipped = new Set([...result.binaryFiles, ...result.changedReadmes]);
+  const code = (f: string) => `\`${f}\``;
+  const routedList = result.changedFiles.filter((f) => !skipped.has(f));
+  if (routedList.length) {
+    out.push('Changed: ' + routedList.map((f) => code(f) + (untracked.has(f) ? ' (untracked)' : '')).join(', '));
+  }
   if (result.excludedFiles.length) {
-    out.push('Excluded by excludePatterns: ' + result.excludedFiles.map((f) => `\`${f}\``).join(', '));
+    out.push('Excluded by excludePatterns: ' + result.excludedFiles.map(code).join(', '));
+  }
+  if (result.binaryFiles.length) {
+    out.push('Binary, skipped: ' + result.binaryFiles.map(code).join(', '));
+  }
+  if (result.changedReadmes.length) {
+    out.push(
+      'AI_README files changed: ' + result.changedReadmes.map(code).join(', ') +
+        '. Not routed to parent rules; check them with validate_ai_readmes.'
+    );
+  }
+  if (result.untrackedFiles.length) {
+    out.push(
+      '_(untracked) = never added to git. Often scratch output (logs, dumps); skip it unless it is real source._'
+    );
   }
   out.push('');
   out.push(

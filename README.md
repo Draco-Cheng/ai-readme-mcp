@@ -855,11 +855,16 @@ Lists the AI_README rules that apply to a set of changed files, for reviewing a 
 // Neither files nor base: uncommitted + untracked work only.
 // Without files, projectRoot must be inside a git repository. When projectRoot is a
 // subdirectory, file paths are relative to it and changes outside it are ignored.
+// A changed AI_README.md does not pull in its parent READMEs' rules: check it with
+// validate_ai_readmes instead. Its stale paths are still reported here.
 
 // Returns markdown text for the model, containing:
 {
   changedFiles: string[];
   excludedFiles: string[];       // changed files skipped by excludePatterns
+  untrackedFiles: string[];      // changed files git does not track yet, marked "(untracked)"
+  binaryFiles: string[];         // binary changed files, skipped (no rule can be about their text)
+  changedReadmes: string[];      // changed AI_README files, NOT routed to parent rules
   readmes: Array<{
     path: string;
     appliesTo: string[];         // changed files it covers; ['*'] = all of them

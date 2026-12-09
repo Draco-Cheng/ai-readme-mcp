@@ -43,7 +43,10 @@ export async function getRulesForDiff(input: RulesForDiffInput) {
   const config = await ReadmeValidator.loadConfig(projectRoot);
   const resolvedExcludes = resolveExcludePatterns(excludePatterns, config?.excludePatterns);
 
-  const changed = files && files.length > 0 ? files : await changedFilesFromGit(projectRoot, base, includeUncommitted);
-  const result = await collectDiffRules(projectRoot, changed, resolvedExcludes);
+  const changed =
+    files && files.length > 0
+      ? { files, untracked: [] }
+      : await changedFilesFromGit(projectRoot, base, includeUncommitted);
+  const result = await collectDiffRules(projectRoot, changed.files, resolvedExcludes, changed.untracked);
   return { ...result, formattedPrompt: formatDiffRules(result) };
 }
