@@ -11,7 +11,7 @@ None. The plugin and the MCP server do not collect, transmit or store any data o
 - **MCP server**: Claude Code starts the `ai-readme-mcp` server with `npx`, which downloads the package from the public npm registry. The download is between your computer and npm, under npm's own privacy policy.
 - **Local files only**: the server reads and writes `AI_README.md` files in the project you open, and reads an optional `.aireadme.config.json`. It makes no network calls of its own.
 - **Hooks**: two local Node.js scripts. One prints the plugin's rules at the start of a session. The other blocks direct edits to `AI_README.md` files. They send nothing anywhere.
-- **Marker file**: the session hook writes `.claude/.ai-readme-nudge-shown` in your project, so it suggests creating an `AI_README.md` only once.
+- **Marker file**: the session hook writes a small marker file in the plugin's own data folder under `~/.claude/plugins/data/`, so it suggests creating an `AI_README.md` only once per project. The file holds the project's path and nothing else. Nothing is written to your project.
 
 ## Data Claude receives
 
@@ -19,7 +19,7 @@ The content of `AI_README.md` files and the results of the tools are passed to C
 
 ## Retention
 
-The plugin keeps no data. Files it writes stay in your project, under your control.
+The plugin keeps no data beyond the marker files above. `AI_README.md` files stay in your project, under your control.
 
 ## Children
 

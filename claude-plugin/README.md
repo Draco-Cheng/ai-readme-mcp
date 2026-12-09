@@ -17,7 +17,7 @@ The plugin replaces the manual setup of registering the MCP server and pasting r
 - **No network calls of its own**: the MCP server and the hooks do not send project data anywhere. The server reads and writes local files only.
 - **Files it writes in your project**:
   - `AI_README.md` files, only when Claude calls `init_ai_readme` or `update_ai_readme`.
-  - `.claude/.ai-readme-nudge-shown`, a marker file. The session hook writes it the first time it suggests creating an `AI_README.md`, so the suggestion appears only once per project.
+  - A marker file in the plugin's own data folder (`~/.claude/plugins/data/`), never in your project. The session hook writes it the first time it suggests creating an `AI_README.md`, so the suggestion appears only once per project.
 - **Hooks**: both hooks are plain Node.js scripts in `src/hooks/`. They read the hook input from Claude Code and print a result. They start no other programs.
 
 ## Requirements

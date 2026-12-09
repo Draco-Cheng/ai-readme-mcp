@@ -13,4 +13,6 @@ Claude Code plugin: bundles the MCP server + hooks + skill. Separate from `clawh
 ## Conventions
 - Every hook failure path falls through to allow — a hook that throws blocks nothing but still adds noise.
 - Nudges write a marker file, shown once per project. Never nag every session.
+- Markers go in `CLAUDE_PLUGIN_DATA`, keyed by project path hash — NEVER in the user's repo (left an untracked `.claude/` in every project).
+- Never auto-create AI_README: rules say offer `init_ai_readme`, run only on user consent.
 - Skill delegates to MCP tools only; no reimplemented file logic, no Write/Edit in `allowed-tools`.

@@ -7,14 +7,17 @@
 
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const RULES = [
   'AI_README CONVENTIONS ACTIVE (ai-readme plugin).',
   '',
   'Before any code-related task, call get_context_for_file(projectRoot, path) first.',
-  'If it reports empty or missing AI_README files, call init_ai_readme(projectRoot).',
+  'If it reports empty or missing AI_README files, offer once to run init_ai_readme(projectRoot)',
+  'and run it only if the user agrees. Creating files in their repo is their call.',
   'If the request or your plan conflicts with a recorded convention — including during',
   'planning — stop and call update_ai_readme to resolve it before proceeding.',
   'When establishing a new convention or architectural decision, call update_ai_readme.',
@@ -34,16 +37,27 @@ let output = RULES.join('\n');
 
 // Discovery nudge, shown at most once per project. A repo with no AI_README needs one
 // prompt to get started; repeating it every session would be pure noise (and pure tokens).
+// The marker lives in the plugin's data dir, keyed by project path, never in the user's
+// repo: writing there would leave an untracked .claude/ folder in every project opened.
+function markerPath(cwd) {
+  const dataDir = process.env.CLAUDE_PLUGIN_DATA ||
+    path.join(os.homedir(), '.claude', 'plugins', 'data', 'ai-readme');
+  // Windows paths are case-insensitive: D:/Proj and d:/proj are the same project.
+  const key = process.platform === 'win32' ? cwd.toLowerCase() : cwd;
+  const hash = crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
+  return path.join(dataDir, 'nudge-shown', hash);
+}
+
 try {
-  const cwd = process.cwd();
-  const marker = path.join(cwd, '.claude', '.ai-readme-nudge-shown');
+  const cwd = path.resolve(process.cwd());
+  const marker = markerPath(cwd);
 
   if (!fs.existsSync(marker) && !fs.existsSync(path.join(cwd, 'AI_README.md'))) {
     try {
       fs.mkdirSync(path.dirname(marker), { recursive: true });
-      fs.writeFileSync(marker, '1');
+      fs.writeFileSync(marker, cwd);
     } catch (e) {
-      // Read-only checkout: still worth nudging, just not worth remembering.
+      // Unwritable data dir: still worth nudging, just not worth remembering.
     }
     output += '\n\nNo AI_README.md at project root. Offer once to run ' +
       'init_ai_readme(projectRoot) so conventions persist across sessions.';

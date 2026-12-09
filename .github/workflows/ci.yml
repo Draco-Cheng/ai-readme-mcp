@@ -57,6 +57,9 @@ jobs:
       - name: Guard behavior
         run: node claude-plugin/tests/guard.test.cjs
 
+      - name: Session hook behavior
+        run: node claude-plugin/tests/session.test.cjs
+
       - name: Versions in sync
         run: node scripts/check-versions.cjs
 
