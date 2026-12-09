@@ -12,6 +12,7 @@ import {
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { listPrompts, renderPrompt } from "./core/prompts.js";
+import { CLI_COMMANDS, runCli } from "./cli.js";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { readFileSync, existsSync } from "fs";
 import { fileURLToPath } from "url";
@@ -334,6 +335,20 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 });
 
 async function main() {
+  // A known command runs the CLI; anything else (including no argument, which
+  // is how every MCP client starts the server) keeps the stdio server.
+  const command = process.argv[2];
+  if (command && CLI_COMMANDS.includes(command)) {
+    process.exitCode = await runCli(process.argv.slice(2), {
+      out: (line) => console.log(line),
+      err: (line) => console.error(line),
+      cwd: process.cwd(),
+      env: process.env,
+      version: packageJson.version,
+    });
+    return;
+  }
+
   const transport = new StdioServerTransport();
   await server.connect(transport);
 

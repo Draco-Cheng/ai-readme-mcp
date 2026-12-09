@@ -32,6 +32,10 @@ jobs:
       - name: Build
         run: npm run build
 
+      # Dogfood the CLI on this repo's own AI_README files.
+      - name: Validate AI_README files
+        run: node dist/index.js validate --strict
+
   plugin:
     runs-on: ubuntu-latest
     steps:

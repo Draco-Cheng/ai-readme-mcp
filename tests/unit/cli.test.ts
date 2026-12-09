@@ -1,0 +1,89 @@
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert';
+import { mkdir, rm, writeFile } from 'fs/promises';
+import { join } from 'path';
+import { runCli, type CliIo } from '../../src/cli.js';
+
+const ROOT = join(process.cwd(), 'tests', 'temp-cli');
+
+function io(env: Record<string, string> = {}) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const value: CliIo = {
+    out: (l) => out.push(l),
+    err: (l) => err.push(l),
+    cwd: process.cwd(),
+    env,
+    version: '9.9.9',
+  };
+  return { value, out, err };
+}
+
+describe('CLI', () => {
+  before(async () => {
+    await rm(ROOT, { recursive: true, force: true });
+    await mkdir(join(ROOT, 'clean', 'pkg'), { recursive: true });
+    await writeFile(join(ROOT, 'clean', 'AI_README.md'), '# Clean\n\n## Conventions\n- use pnpm\n');
+    await mkdir(join(ROOT, 'stale'), { recursive: true });
+    await writeFile(join(ROOT, 'stale', 'AI_README.md'), '# Stale\n\n## Conventions\n- See `src/gone/file.ts`\n');
+    await mkdir(join(ROOT, 'empty'), { recursive: true });
+    await writeFile(join(ROOT, 'empty', 'AI_README.md'), '');
+  });
+
+  after(async () => {
+    await rm(ROOT, { recursive: true, force: true });
+  });
+
+  it('passes a clean project with exit 0', async () => {
+    const t = io();
+    assert.strictEqual(await runCli(['validate', join(ROOT, 'clean')], t.value), 0);
+    assert.match(t.out.join('\n'), /passed/);
+  });
+
+  it('a warning passes by default and fails with --strict', async () => {
+    const loose = io();
+    assert.strictEqual(await runCli(['validate', join(ROOT, 'stale')], loose.value), 0);
+    assert.match(loose.out.join('\n'), /tests\/temp-cli\/stale\/AI_README\.md:4 {2}warning {2}stale-reference/);
+
+    const strict = io();
+    assert.strictEqual(await runCli(['validate', join(ROOT, 'stale'), '--strict'], strict.value), 1);
+    assert.match(strict.out.join('\n'), /FAILED/);
+  });
+
+  it('an error fails without --strict', async () => {
+    const t = io();
+    assert.strictEqual(await runCli(['validate', join(ROOT, 'empty')], t.value), 1);
+  });
+
+  it('prints GitHub annotations only inside Actions', async () => {
+    const plain = io();
+    await runCli(['validate', join(ROOT, 'stale')], plain.value);
+    assert.ok(!plain.out.some((l) => l.startsWith('::')));
+
+    const actions = io({ GITHUB_ACTIONS: 'true' });
+    await runCli(['validate', join(ROOT, 'stale')], actions.value);
+    assert.ok(
+      actions.out.some((l) => l.startsWith('::warning file=tests/temp-cli/stale/AI_README.md,line=4,')),
+      actions.out.join('\n')
+    );
+  });
+
+  it('--json prints parseable output with a passed flag', async () => {
+    const t = io();
+    assert.strictEqual(await runCli(['validate', join(ROOT, 'clean'), '--json'], t.value), 0);
+    assert.strictEqual(JSON.parse(t.out.join('\n')).passed, true);
+  });
+
+  it('help, version and unknown commands', async () => {
+    const help = io();
+    assert.strictEqual(await runCli(['--help'], help.value), 0);
+    assert.match(help.out[0]!, /Usage: ai-readme-mcp/);
+    const version = io();
+    assert.strictEqual(await runCli(['--version'], version.value), 0);
+    assert.deepStrictEqual(version.out, ['9.9.9']);
+    const unknown = io();
+    assert.strictEqual(await runCli(['nope'], unknown.value), 2);
+    const badFlag = io();
+    assert.strictEqual(await runCli(['validate', '--nope'], badFlag.value), 2);
+  });
+});
