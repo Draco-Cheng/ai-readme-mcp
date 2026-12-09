@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "ai-readme-manager": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "ai-readme-mcp@1.12.0"]
+    }
+  }
+}

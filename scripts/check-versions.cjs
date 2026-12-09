@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Version lives in 6 places. package.json is the source of truth.
+// Version lives in 8 places. package.json is the source of truth.
 //
-// The npx pin in claude-plugin/.mcp.json is the dangerous one: the other five
-// only mislabel, but a stale pin makes every plugin user run an old server.
+// The npx pins in claude-plugin/.mcp.json (Claude Code) and claude-plugin/mcp.json
+// (Agent Plugins) are the dangerous ones: the others only mislabel, but a stale
+// pin makes every plugin user run an old server.
 
 'use strict';
 
@@ -28,6 +29,12 @@ const checks = [
     const spec = args.find((a) => a.startsWith('ai-readme-mcp@'));
     return spec && spec.split('@').pop();
   }],
+  ['claude-plugin/plugin.json (Agent Plugins)', () => json('claude-plugin/plugin.json').version],
+  ['claude-plugin/mcp.json (npx pin)', () => {
+    const args = json('claude-plugin/mcp.json').mcpServers['ai-readme-manager'].args;
+    const spec = args.find((a) => a.startsWith('ai-readme-mcp@'));
+    return spec && spec.split('@').pop();
+  }],
 ];
 
 let failed = 0;
@@ -49,4 +56,4 @@ if (failed) {
   console.error('\n' + failed + ' file(s) out of sync. Run: npm run version:sync');
   process.exit(1);
 }
-console.log('\nAll 6 in sync.');
+console.log('\nAll ' + (checks.length + 1) + ' in sync.');
