@@ -36,19 +36,33 @@ function targets(args, depth = 0) {
   return found;
 }
 
-onPayload((payload) => {
-  // camelCase payload (toolName/toolArgs), or the Claude-compatible PascalCase one.
-  const tool = payload.toolName || payload.tool_name;
-  let args = payload.toolArgs !== undefined ? payload.toolArgs : payload.tool_input;
-  if (!tool || !WRITE_TOOL.test(tool)) return;
+// The calls in one hook payload, as [name, args] pairs. Copilot CLI actually sends a
+// batch, { toolCalls: [{ id, name, args }] }, not the documented single
+// { toolName, toolArgs }; both are read, plus the Claude-compatible
+// { tool_name, tool_input }.
+function calls(payload) {
+  if (Array.isArray(payload.toolCalls)) {
+    return payload.toolCalls.filter(Boolean).map((c) => [c.name || c.toolName, c.args !== undefined ? c.args : c.toolArgs]);
+  }
+  return [[payload.toolName || payload.tool_name,
+    payload.toolArgs !== undefined ? payload.toolArgs : payload.tool_input]];
+}
+
+function hitsAiReadme([tool, args]) {
+  if (!tool || !WRITE_TOOL.test(tool)) return false;
   if (typeof args === 'string') {
     try { args = JSON.parse(args); } catch (e) { /* raw patch text */ }
   }
-  if (!targets(args).some(isAiReadme)) return;
+  return targets(args).some(isAiReadme);
+}
+
+onPayload((payload) => {
+  const hit = calls(payload).find(hitsAiReadme);
+  if (!hit) return;
 
   // Copilot reads top-level fields, not Claude's hookSpecificOutput wrapper.
   process.stdout.write(JSON.stringify({
     permissionDecision: 'deny',
-    permissionDecisionReason: denyReason(tool),
+    permissionDecisionReason: denyReason(hit[0]),
   }));
 });

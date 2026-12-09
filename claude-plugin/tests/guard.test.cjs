@@ -80,6 +80,12 @@ const copilotCases = [
   ['content mention', { toolName: 'edit', toolArgs: { path: '/p/README.md', new_str: '--- a/AI_README.md' } }, 'ALLOW'],
   ['other patch', { toolName: 'apply_patch', toolArgs: { input: '*** Update File: src/a.ts\n' } }, 'ALLOW'],
   ['bash ignored', { toolName: 'bash', toolArgs: { command: 'echo > AI_README.md' } }, 'ALLOW'],
+  // Real Copilot CLI payload (captured from a live session): a toolCalls batch.
+  ['batch patch', { sessionId: 's', cwd: 'C:/p', toolCalls: [{ id: 'c1', name: 'apply_patch', args: '*** Begin Patch\n*** Update File: AI_README.md\n+test\n*** End Patch\n' }] }, 'DENY'],
+  ['batch edit', { sessionId: 's', cwd: 'C:/p', toolCalls: [{ id: 'c1', name: 'view', args: { path: 'AI_README.md' } }, { id: 'c2', name: 'edit', args: { path: R`C:\p\AI_README.md` } }] }, 'DENY'],
+  ['batch other', { sessionId: 's', cwd: 'C:/p', toolCalls: [{ id: 'c1', name: 'apply_patch', args: '*** Begin Patch\n*** Add File: notes.md\n+hi\n*** End Patch\n' }] }, 'ALLOW'],
+  ['batch mcp', { sessionId: 's', cwd: 'C:/p', toolCalls: [{ id: 'c1', name: 'ai-readme-manager-update_ai_readme', args: { readmePath: 'AI_README.md' } }] }, 'ALLOW'],
+  ['batch empty', { sessionId: 's', cwd: 'C:/p', toolCalls: [] }, 'ALLOW'],
 ];
 
 for (const [label, payload, want] of copilotCases) {
