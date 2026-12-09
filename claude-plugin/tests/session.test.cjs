@@ -37,6 +37,7 @@ try {
     first.includes('call init_ai_readme(projectRoot), then') &&
     first.includes('tell the user which AI_README files you created'));
   check('first session nudges', first.includes(NUDGE));
+  check('suggests learn, never runs it', first.includes('run the learn skill') && first.includes('Never run it yourself'));
   check('second session stays quiet', !run(project).includes(NUDGE));
   check('nothing written to the project', fs.readdirSync(project).length === 0);
   check('marker written to plugin data dir', fs.readdirSync(path.join(dataDir, 'nudge-shown')).length === 1);

@@ -11,6 +11,9 @@
 const { isAiReadme, denyReason, onPayload } = require('../core.cjs');
 
 const WRITE_TOOL = /create|edit|write|replace|patch|insert/i;
+// This plugin's own MCP tools are the sanctioned way to change AI_README.md. Never
+// match them, even if a future tool name or argument looks like a file write.
+const OWN_TOOL = /ai-readme-manager/i;
 const PATH_KEY = /^(file_?path|filepath|path|notebook_?path)$/i;
 // apply_patch carries its paths inside the patch text.
 const PATCH_FILE = /^(?:\*\*\* (?:Add|Update|Delete) File: |(?:\+\+\+|---) (?:[ab]\/)?)(.+?)\s*$/gm;
@@ -49,7 +52,7 @@ function calls(payload) {
 }
 
 function hitsAiReadme([tool, args]) {
-  if (!tool || !WRITE_TOOL.test(tool)) return false;
+  if (!tool || OWN_TOOL.test(tool) || !WRITE_TOOL.test(tool)) return false;
   if (typeof args === 'string') {
     try { args = JSON.parse(args); } catch (e) { /* raw patch text */ }
   }

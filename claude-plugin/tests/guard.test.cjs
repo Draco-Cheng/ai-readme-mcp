@@ -40,6 +40,14 @@ const cases = [
 
 let failed = 0;
 
+// The denial tells the model not to retry through a shell.
+{
+  const out = run(JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: 'AI_README.md' } }));
+  const ok = out.includes('Do not work around this with shell commands.');
+  if (!ok) failed++;
+  console.log((ok ? 'ok  ' : 'FAIL') + '  deny names shell  ' + (ok ? 'yes' : 'no'));
+}
+
 for (const [label, tool, filePath, want] of cases) {
   const got = verdict(tool, filePath);
   const ok = got === want;
@@ -86,6 +94,7 @@ const copilotCases = [
   ['batch other', { sessionId: 's', cwd: 'C:/p', toolCalls: [{ id: 'c1', name: 'apply_patch', args: '*** Begin Patch\n*** Add File: notes.md\n+hi\n*** End Patch\n' }] }, 'ALLOW'],
   ['batch mcp', { sessionId: 's', cwd: 'C:/p', toolCalls: [{ id: 'c1', name: 'ai-readme-manager-update_ai_readme', args: { readmePath: 'AI_README.md' } }] }, 'ALLOW'],
   ['batch empty', { sessionId: 's', cwd: 'C:/p', toolCalls: [] }, 'ALLOW'],
+  ['own mcp tool', { sessionId: 's', cwd: 'C:/p', toolCalls: [{ id: 'c1', name: 'ai-readme-manager-create_ai_readme', args: { path: 'AI_README.md' } }] }, 'ALLOW'],
 ];
 
 for (const [label, payload, want] of copilotCases) {
@@ -113,6 +122,6 @@ for (const [label, input] of [['malformed', 'not json'], ['empty', ''], ['null',
   console.log((ok ? 'ok  ' : 'FAIL') + '  copilot ' + label.padEnd(16) + 'ALLOW (no crash)');
 }
 
-const total = cases.length + 3 + copilotCases.length + 3;
+const total = cases.length + 3 + copilotCases.length + 3 + 1;
 console.log('\n' + (total - failed) + '/' + total + ' passed');
 if (failed) process.exit(1);

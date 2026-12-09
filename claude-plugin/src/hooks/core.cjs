@@ -26,8 +26,12 @@ const RULES = [
   'lives, what toggles it, or how it works (those → "See <file>."). A run-on chaining facts',
   'with ";"/"then" is a wall — break it into bullets, do not grow it.',
   '',
-  'Never edit AI_README.md with file-editing tools. A hook denies those calls. Use',
-  'update_ai_readme, which applies validation, conflict detection and quality scoring.',
+  'Never edit AI_README.md with file-editing tools (a hook denies those) or shell',
+  'commands. Use update_ai_readme, which applies validation, conflict detection and',
+  'quality scoring.',
+  '',
+  'After fixing a non-obvious bug, suggest once that the user run the learn skill to',
+  'record it as a rule. Never run it yourself.',
 ];
 
 const NUDGE = 'No AI_README.md at project root yet. On the first code-related task, ' +
@@ -54,7 +58,8 @@ function denyReason(tool) {
     '  update_ai_readme(projectRoot, path, operations)\n\n' +
     'Operations: append | prepend | replace | insert_after_section | ' +
     'insert_before_section | replace_all.\n' +
-    'To reduce an over-budget file, call compress_ai_readme first.';
+    'To reduce an over-budget file, call compress_ai_readme first.\n' +
+    'Do not work around this with shell commands.';
 }
 
 // The marker lives in the plugin's data dir, keyed by project path, never in the
