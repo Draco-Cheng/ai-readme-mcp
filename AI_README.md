@@ -11,7 +11,7 @@ TypeScript ESM MCP server (Node >=18). Bundled via `tsup`. Tests via `tsx --test
 - `tokenBudget` = ONE knob, a TARGET not a cap: all tiers derive from it (`src/core/budget.ts`); nudge at 1.0×, error at 2×, never rejected
 - `excludePatterns` = "no READMEs here", NOT "files absent" — getContext returns no-README (else LLM calls init); stale-reference checks ignore it. Config AUGMENTS defaults, per-call REPLACES
 - Init demand ONLY when project has zero READMEs — else agent re-inits a set-up project
-- Scanner `dot: true` — else `.github/AI_README.md` invisible
+- Scanner `dot: true` — else AI_READMEs under dot-dirs (`.github/`) are invisible
 - Each test file uses its own `tests/temp-<name>` dir — files run in parallel; a shared dir gets deleted mid-test
 
 ## Release

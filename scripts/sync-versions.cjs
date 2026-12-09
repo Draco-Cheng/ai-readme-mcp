@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Propagate package.json's version to the other 8 places.
+// Propagate package.json's version to the other 9 places.
 // Run after `npm version`, which only rewrites package.json.
 
 'use strict';
@@ -34,6 +34,8 @@ sub('clawhub/skills/SKILL.md', /^version:\s*\S+/m, 'version: ' + version);
 // The setup snippets pin the server too, three times; one stale pin installs an old server.
 sub('clawhub/skills/SKILL.md', /ai-readme-mcp@[0-9][0-9A-Za-z.+-]*/g, 'ai-readme-mcp@' + version);
 sub('claude-plugin/.mcp.json', /ai-readme-mcp@[^"]+/, 'ai-readme-mcp@' + version);
+// README's CLI examples pin a version (CI snippets should); @latest elsewhere is left alone.
+sub('README.md', /ai-readme-mcp@[0-9][0-9A-Za-z.+-]*/g, 'ai-readme-mcp@' + version);
 // Agent Plugins 1.0 manifest + MCP config (Copilot and other clients).
 sub('claude-plugin/plugin.json', /"version":\s*"[^"]+"/, V);
 sub('claude-plugin/mcp.json', /ai-readme-mcp@[^"]+/, 'ai-readme-mcp@' + version);

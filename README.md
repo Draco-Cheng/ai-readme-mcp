@@ -24,6 +24,7 @@
 - [Manual Creation & Editing](#️-manual-creation--editing)
 - [Configuration (`.aireadme.config.json`)](#️-configuration-aireadmeconfigjson)
 - [Validate & Compress AI_README Files](#️-validate--compress-ai_readme-files)
+- [Validate in CI (CLI)](#-validate-in-ci-cli)
 - [Multi-Level AI_README](#multi-level-ai_readme-not-just-for-monorepos)
 - [Available MCP Tools](#️-available-mcp-tools)
 
@@ -662,6 +663,42 @@ Keep your AI_README files concise and token-efficient with a single prompt to yo
 The AI will automatically run the full cycle: `validate_ai_readmes` → `compress_ai_readme` (dry-run preview) → apply → re-validate.
 
 ---
+
+## 🧪 Validate in CI (CLI)
+
+The package also runs as a command-line tool. `validate` runs the same deterministic checks as `validate_ai_readmes`: structure, token budget, and stale references. There is no LLM call, so the result is the same on every run, and CI can fail a pull request on it.
+
+```bash
+npx -y ai-readme-mcp@1.12.1 validate            # project in the current directory
+npx -y ai-readme-mcp@1.12.1 validate packages/web --strict
+```
+
+| Option | Effect |
+|---|---|
+| `[projectRoot]` | Project to check. Default: the current directory |
+| `--strict` | Also fail on warnings, such as a stale reference |
+| `--json` | Print the full result as JSON |
+| `--exclude <glob>` | Skip a glob. Repeatable. Replaces the default excludes |
+
+Exit codes: `0` passed, `1` issues at the failing level, `2` could not run. With no command, the package starts the MCP server as before.
+
+GitHub Actions example. Inside Actions, each issue is also shown as an annotation on the file:
+
+```yaml
+name: AI_README
+on: [pull_request]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npx -y ai-readme-mcp@1.12.1 validate --strict
+```
+
+Pin the version, as above, so a new release cannot fail your CI unannounced. Judging whether a diff breaks a rule needs an LLM, so it stays in the agent: run the `check` workflow there.
 
 ## Multi-Level AI_README (Not Just for Monorepos!)
 
