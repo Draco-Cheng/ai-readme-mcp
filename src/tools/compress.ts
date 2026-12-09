@@ -4,9 +4,10 @@ import { ReadmeValidator } from '../core/validator.js';
 import { pickWritingGuideTier } from '../core/writingGuide.js';
 import { buildOverBudgetGuidance } from '../core/overBudgetGuidance.js';
 import { DEFAULT_VALIDATION_CONFIG } from '../types/index.js';
+import { resolveInProject } from '../core/paths.js';
 
 export const compressSchema = z.object({
-  readmePath: z.string().describe('Absolute path to the AI_README.md file to compress'),
+  readmePath: z.string().describe('Path to the AI_README.md file to compress: relative to projectRoot, or absolute'),
   projectRoot: z
     .string()
     .describe('Project root directory. Config (.aireadme.config.json) is read from here.'),
@@ -35,10 +36,11 @@ export type CompressInput = z.infer<typeof compressSchema>;
  */
 export async function compressAIReadme(input: CompressInput) {
   const { readmePath, projectRoot, dryRun } = input;
+  const filePath = resolveInProject(projectRoot, readmePath);
   const compressor = new ReadmeCompressor();
 
   try {
-    const result = await compressor.compress(readmePath, dryRun);
+    const result = await compressor.compress(filePath, dryRun);
 
     // Validate the post-compression file against the configured token budget.
     // "No filler" is NOT the same as "within budget" — a file can be tight prose
@@ -47,7 +49,7 @@ export async function compressAIReadme(input: CompressInput) {
     const config = await ReadmeValidator.loadConfig(projectRoot);
     const tokenBudget = config?.tokenBudget ?? DEFAULT_VALIDATION_CONFIG.tokenBudget;
     const validator = new ReadmeValidator(config || undefined);
-    const validation = await validator.validate(readmePath).catch(() => null);
+    const validation = await validator.validate(filePath).catch(() => null);
     const tokens = validation?.stats?.tokens ?? result.tokensAfter;
     const score = validation?.score ?? 100;
     const tier = pickWritingGuideTier(score, tokens, tokenBudget);

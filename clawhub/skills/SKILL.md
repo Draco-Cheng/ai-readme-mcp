@@ -1,7 +1,7 @@
 ---
 name: ai-readme-manager
 description: Manages AI_README.md files so AI agents remember your project conventions across every session
-version: 1.12.0
+version: 1.12.1
 metadata:
   openclaw:
     install:
@@ -24,12 +24,12 @@ Before this skill works, you must register the MCP server with OpenClaw:
 
 On macOS/Linux:
 ```bash
-openclaw mcp set ai-readme-manager '{"command":"npx","args":["ai-readme-mcp@1.10.1"]}'
+openclaw mcp set ai-readme-manager '{"command":"npx","args":["ai-readme-mcp@1.12.1"]}'
 ```
 
 On Windows (cmd):
 ```cmd
-openclaw mcp set ai-readme-manager "{\"command\":\"npx\",\"args\":[\"ai-readme-mcp@1.10.1\"]}"
+openclaw mcp set ai-readme-manager "{\"command\":\"npx\",\"args\":[\"ai-readme-mcp@1.12.1\"]}"
 ```
 
 **Option 2: Edit config file**
@@ -41,7 +41,7 @@ Add to `~/.openclaw/openclaw.json`:
     "servers": {
       "ai-readme-manager": {
         "command": "npx",
-        "args": ["ai-readme-mcp@1.10.1"]
+        "args": ["ai-readme-mcp@1.12.1"]
       }
     }
   }
@@ -57,11 +57,14 @@ Call `get_context_for_file` before any code-related task — editing, creating, 
 ## Tools available
 
 - `get_context_for_file` — get relevant project conventions for a specific file path
+- `get_rules_for_diff` — list the recorded rules that apply to a set of changed files, for reviewing a diff
 - `init_ai_readme` — initialize and populate empty AI_README files in a project
 - `update_ai_readme` — record new conventions or architectural decisions
 - `validate_ai_readmes` — check quality and token efficiency of all AI_README files
 - `compress_ai_readme` — remove filler language from an AI_README file to reduce token footprint
 - `discover_ai_readmes` — scan and list all AI_README files in a project
+
+The server also provides two MCP prompts: `check` (review a diff against the recorded rules) and `learn` (turn a bug fix into a rule).
 
 ## Instructions
 
