@@ -105,6 +105,7 @@ The code shows the fix, never the failure that motivated it.
 - 🚀 **Guided initialization** - `init_ai_readme` scans for empty files and guides population
 - ✏️ **Captures lessons in-flow** - the moment a trap is found, `update_ai_readme` records it
 - ✅ **Reviews every write** - validation, conflict detection, quality scoring
+- 🔎 **Checks changes after the fact** - `get_rules_for_diff` lists the recorded rules a diff falls under, so a review can cite the exact rule it breaks
 - 🗜️ **Keeps it dense** - token budget enforcement with compression and splitting
 
 **Result:** the same bug does not get reintroduced six months later by an AI that never saw the post-mortem.
@@ -160,10 +161,11 @@ Conventions make AI output *consistent*. Recorded lessons make it *not regress*.
 - 💣 **Captures Hard-Won Lessons** - records the trap the moment you hit it, so the fix is never quietly undone
 - 🛑 **Conflict Detection** - if a request contradicts a recorded lesson, the AI stops and asks instead of overwriting it
 - 🔄 **Update & Sync** - AI can both read and update AI_README files
-- ✅ **Validation & Quality** - Ensure README consistency with token limits and structure checks
+- ✅ **Validation & Quality** - Ensure README consistency with token limits and structure checks, and flag paths a README names that no longer exist
+- 🔎 **Diff Checking** - `get_rules_for_diff` collects the rules that apply to a branch, staged work or a PR; the plugin's `check` skill reports where the diff breaks one
 - 🗜️ **Auto-Compression** - `compress_ai_readme` removes filler language and verbose phrases automatically, reducing token footprint without losing information
 - 🏗️ **Monorepo Support** - Place AI_README.md files at different folder levels; the tool automatically finds and uses the most relevant one
-- 🧩 **Claude Code Plugin** - One install bundles the MCP server, session-start rules, an edit guard, and a skill
+- 🧩 **Claude Code Plugin** - One install bundles the MCP server, session-start rules, an edit guard, and three skills
 - 📦 **Easy Integration** - Works seamlessly with Cursor, Claude Code, and other MCP clients
 
 ---
@@ -184,7 +186,7 @@ Restart Claude Code after installing. The plugin includes:
 - **MCP server** - `ai-readme-manager`, started through `npx`
 - **Session rules** - a `SessionStart` hook loads the AI_README operating rules into every session
 - **Edit guard** - a `PreToolUse` hook blocks direct `Write`/`Edit` calls on `AI_README.md` and points Claude to `update_ai_readme`
-- **Skill** - guidance on what is worth recording, plus audit workflows
+- **Skills** - `/ai-readme` (what is worth recording, plus audit workflows), `/ai-readme:check` (review a diff against the recorded rules) and `/ai-readme:learn` (turn a bug fix into a rule)
 
 Run `/mcp` to confirm `ai-readme-manager` is connected.
 
@@ -226,6 +228,7 @@ In `.claude/settings.local.json`, add:
     "allow": [
       "mcp__ai-readme-manager__discover_ai_readmes",
       "mcp__ai-readme-manager__get_context_for_file",
+      "mcp__ai-readme-manager__get_rules_for_diff",
       "mcp__ai-readme-manager__update_ai_readme",
       "mcp__ai-readme-manager__validate_ai_readmes",
       "mcp__ai-readme-manager__init_ai_readme",
@@ -817,14 +820,14 @@ Gets relevant AI_README context for a specific file path.
 // Parameters
 {
   projectRoot: string;           // Required: Project root directory
-  filePath: string;              // Required: File path relative to root
+  path: string;                  // Required: File or directory path relative to root ("." for root)
   includeRoot?: boolean;         // Optional: Include root README (default: true)
   excludePatterns?: string[];    // Optional: Glob patterns to exclude
 }
 
 // Returns
 {
-  filePath: string;
+  path: string;
   totalContexts: number;
   contexts: Array<{
     path: string;
@@ -845,13 +848,15 @@ Lists the AI_README rules that apply to a set of changed files, for reviewing a 
 {
   projectRoot: string;           // Required: Project root directory
   files?: string[];              // Optional: changed files (relative). When given, git is not consulted
-  base?: string;                 // Optional: git ref, e.g. "origin/main" -> files changed since base...HEAD
+  base?: string;                 // Optional: git ref, e.g. "origin/main" -> files changed since base...HEAD (must not start with "-")
   includeUncommitted?: boolean;  // Optional: with base, also uncommitted + untracked files (default: true)
   excludePatterns?: string[];    // Optional: Glob patterns to exclude
 }
 // Neither files nor base: uncommitted + untracked work only.
+// Without files, projectRoot must be inside a git repository. When projectRoot is a
+// subdirectory, file paths are relative to it and changes outside it are ignored.
 
-// Returns (formatted as markdown for the model)
+// Returns markdown text for the model, containing:
 {
   changedFiles: string[];
   excludedFiles: string[];       // changed files skipped by excludePatterns
@@ -865,7 +870,7 @@ Lists the AI_README rules that apply to a set of changed files, for reviewing a 
 }
 ```
 
-Why a separate tool: reviewing a diff with `get_context_for_file` takes one call per directory, and each call repeats the whole parent chain (the root README comes back once per directory). In a 14-file trial on a real monorepo this returned 6 READMEs once each instead.
+Why a separate tool: reviewing a diff with `get_context_for_file` takes one call per directory, and each call repeats the whole parent chain (the root README comes back once per directory). In a 14-file trial on a real monorepo, this tool returned the 6 relevant READMEs once each in a single call.
 
 ### `update_ai_readme`
 
