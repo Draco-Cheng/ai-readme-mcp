@@ -4,14 +4,14 @@
     "sessionStart": [
       {
         "type": "command",
-        "command": "node \"${PLUGIN_ROOT}/src/hooks/ai-readme-session.cjs\" --copilot",
+        "command": "node \"${PLUGIN_ROOT}/src/hooks/copilot/session.cjs\"",
         "timeoutSec": 30
       }
     ],
     "preToolUse": [
       {
         "type": "command",
-        "command": "node \"${PLUGIN_ROOT}/src/hooks/ai-readme-guard.cjs\" --copilot",
+        "command": "node \"${PLUGIN_ROOT}/src/hooks/copilot/guard.cjs\"",
         "timeoutSec": 10
       }
     ]

@@ -11,10 +11,12 @@ const { execFileSync } = require('child_process');
 const path = require('path');
 const R = String.raw;
 
-const HOOK = path.join(__dirname, '..', 'src', 'hooks', 'ai-readme-guard.cjs');
+const HOOKS = path.join(__dirname, '..', 'src', 'hooks');
+const HOOK = path.join(HOOKS, 'claude', 'guard.cjs');
+const COPILOT_HOOK = path.join(HOOKS, 'copilot', 'guard.cjs');
 
-function run(input, args = []) {
-  return execFileSync('node', [HOOK, ...args], { input }).toString();
+function run(input, hook = HOOK) {
+  return execFileSync('node', [hook], { input }).toString();
 }
 
 function verdict(tool, filePath) {
@@ -62,7 +64,7 @@ for (const [label, input] of [
   console.log((ok ? 'ok  ' : 'FAIL') + '  ' + label.padEnd(16) + 'ALLOW (no crash)');
 }
 
-// Copilot (--copilot): camelCase payload with toolArgs, per-client tool names,
+// Copilot adapter: camelCase payload with toolArgs, per-client tool names,
 // top-level output. The Claude-compatible PascalCase payload must work too.
 const copilotCases = [
   ['cli edit', { toolName: 'edit', toolArgs: { path: R`D:\p\AI_README.md` } }, 'DENY'],
@@ -81,7 +83,7 @@ const copilotCases = [
 ];
 
 for (const [label, payload, want] of copilotCases) {
-  const out = run(JSON.stringify(payload), ['--copilot']);
+  const out = run(JSON.stringify(payload), COPILOT_HOOK);
   let got = 'ALLOW';
   if (out) {
     const parsed = JSON.parse(out);
@@ -94,6 +96,17 @@ for (const [label, payload, want] of copilotCases) {
   console.log((ok ? 'ok  ' : 'FAIL') + '  copilot ' + label.padEnd(16) + got);
 }
 
-const total = cases.length + 3 + copilotCases.length;
+for (const [label, input] of [['malformed', 'not json'], ['empty', ''], ['null', 'null']]) {
+  let ok;
+  try {
+    ok = run(input, COPILOT_HOOK) === '';
+  } catch (e) {
+    ok = false; // a crashed preToolUse hook denies on Copilot
+  }
+  if (!ok) failed++;
+  console.log((ok ? 'ok  ' : 'FAIL') + '  copilot ' + label.padEnd(16) + 'ALLOW (no crash)');
+}
+
+const total = cases.length + 3 + copilotCases.length + 3;
 console.log('\n' + (total - failed) + '/' + total + ' passed');
 if (failed) process.exit(1);

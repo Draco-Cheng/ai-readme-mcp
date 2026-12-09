@@ -8,7 +8,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const HOOK = path.join(__dirname, '..', 'src', 'hooks', 'ai-readme-session.cjs');
+const HOOK = path.join(__dirname, '..', 'src', 'hooks', 'claude', 'session.cjs');
+const COPILOT_HOOK = path.join(__dirname, '..', 'src', 'hooks', 'copilot', 'session.cjs');
 const NUDGE = 'No AI_README.md at project root';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-readme-session-'));
@@ -52,7 +53,7 @@ try {
   // Copilot: JSON { additionalContext } on stdout, project dir from the payload's cwd.
   const copilotProject = path.join(tmp, 'copilot');
   fs.mkdirSync(copilotProject);
-  const out = execFileSync('node', [HOOK, '--copilot'], {
+  const out = execFileSync('node', [COPILOT_HOOK], {
     cwd: tmp,
     input: JSON.stringify({ sessionId: 's', timestamp: 0, cwd: copilotProject, source: 'startup' }),
     env: { ...process.env, CLAUDE_PLUGIN_DATA: dataDir },
@@ -63,7 +64,7 @@ try {
   check('copilot uses payload cwd', ctx.includes(NUDGE));
   check('copilot without payload still JSON', (() => {
     try {
-      return JSON.parse(execFileSync('node', [HOOK, '--copilot'], { cwd: withReadme, input: '', env: { ...process.env, CLAUDE_PLUGIN_DATA: dataDir } }).toString()).additionalContext.length > 0;
+      return JSON.parse(execFileSync('node', [COPILOT_HOOK], { cwd: withReadme, input: '', env: { ...process.env, CLAUDE_PLUGIN_DATA: dataDir } }).toString()).additionalContext.length > 0;
     } catch (e) { return false; }
   })());
 } finally {

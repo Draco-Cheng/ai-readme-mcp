@@ -49,8 +49,7 @@ jobs:
       # them. A syntax error here only surfaces when a user's session starts.
       - name: Hook syntax
         run: |
-          node --check claude-plugin/src/hooks/ai-readme-guard.cjs
-          node --check claude-plugin/src/hooks/ai-readme-session.cjs
+          for f in claude-plugin/src/hooks/*.cjs claude-plugin/src/hooks/*/*.cjs; do node --check "$f"; done
 
       - name: Manifests parse
         run: |

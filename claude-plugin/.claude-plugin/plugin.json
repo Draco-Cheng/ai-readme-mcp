@@ -21,7 +21,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hooks/ai-readme-session.cjs\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hooks/claude/session.cjs\"",
             "timeout": 30,
             "statusMessage": "Loading AI_README conventions..."
           }
@@ -34,7 +34,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hooks/ai-readme-guard.cjs\"",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/src/hooks/claude/guard.cjs\"",
             "timeout": 10
           }
         ]

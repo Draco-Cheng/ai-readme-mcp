@@ -21,7 +21,7 @@ The plugin replaces the manual setup of registering the MCP server and pasting r
   - `AI_README.md` files, only when Claude calls `init_ai_readme` or `update_ai_readme`.
   - A marker file in the plugin's own data folder (`~/.claude/plugins/data/`), never in your project. The session hook writes it the first time it suggests creating an `AI_README.md`, so the suggestion appears only once per project.
 - **Commands the `check` and `learn` skills run**: `git` commands (`diff`, `log`, `show`, `merge-base`, `rev-parse`, and `fetch` to refresh the base branch) and `gh pr diff` / `gh pr view` for a PR target. `git fetch` and `gh` contact your own git remote and GitHub with your existing credentials. Nothing is sent anywhere else.
-- **Hooks**: both hooks are plain Node.js scripts in `src/hooks/`. They read the hook input from Claude Code and print a result. They start no other programs.
+- **Hooks**: both hooks are plain Node.js scripts in `src/hooks/` (`claude/` for Claude Code, `copilot/` for Copilot, shared logic in `core.cjs`). They read the hook input from the client and print a result. They start no other programs.
 
 ## Install
 
