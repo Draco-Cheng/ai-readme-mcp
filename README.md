@@ -671,8 +671,8 @@ The AI will automatically run the full cycle: `validate_ai_readmes` → `compres
 The package also runs as a command-line tool. `validate` runs the same deterministic checks as `validate_ai_readmes`: structure, token budget, and stale references. There is no LLM call, so the result is the same on every run, and CI can fail a pull request on it.
 
 ```bash
-npx -y ai-readme-mcp@1.12.1 validate            # project in the current directory
-npx -y ai-readme-mcp@1.12.1 validate packages/web --strict
+npx -y ai-readme-mcp@1.12.2 validate            # project in the current directory
+npx -y ai-readme-mcp@1.12.2 validate packages/web --strict
 ```
 
 | Option | Effect |
@@ -697,7 +697,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npx -y ai-readme-mcp@1.12.1 validate --strict
+      - run: npx -y ai-readme-mcp@1.12.2 validate --strict
 ```
 
 Pin the version, as above, so a new release cannot fail your CI unannounced. Judging whether a diff breaks a rule needs an LLM, so it stays in the agent: run the `check` workflow there.
