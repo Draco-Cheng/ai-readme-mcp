@@ -1,6 +1,6 @@
 ---
 name: check
-description: Check a diff against the project's own recorded rules (AI_README files plus root instruction files such as CLAUDE.md / AGENTS.md) and report where it breaks one. Use for "readme check", "check against AI_README", "did I break a project rule", or before pushing a branch. Not a general code review -- bugs, security and style belong to a general reviewer.
+description: Check a diff against the project's own recorded rules (AI_README files plus root instruction files such as CLAUDE.md / AGENTS.md) and report where it breaks one. Use only when the user asks to check or review a change against the project's rules: "readme check", "check against AI_README", "did I break a project rule". Do not run it on your own before a push or commit. Not a general code review -- bugs, security and style belong to a general reviewer.
 argument-hint: "[branch (default) | staged | <ref>..<ref> | #<pr>]"
 user-invocable: true
 allowed-tools:
