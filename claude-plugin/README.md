@@ -23,6 +23,16 @@ The plugin replaces the manual setup of registering the MCP server and pasting r
 - **Commands the `check` and `learn` skills run**: `git` commands (`diff`, `log`, `show`, `merge-base`, `rev-parse`, and `fetch` to refresh the base branch) and `gh pr diff` / `gh pr view` for a PR target. `git fetch` and `gh` contact your own git remote and GitHub with your existing credentials. Nothing is sent anywhere else.
 - **Hooks**: both hooks are plain Node.js scripts in `src/hooks/`. They read the hook input from Claude Code and print a result. They start no other programs.
 
+## Install
+
+In Claude Code 2.1.275 or later:
+
+```
+/plugin install ai-readme --marketplace Draco-Cheng/ai-readme-mcp
+```
+
+On older versions, run `/plugin marketplace add Draco-Cheng/ai-readme-mcp`, then `/plugin install ai-readme@ai-readme`.
+
 ## Requirements
 
 Node.js 18 or later, with `npx` available on your `PATH`.
