@@ -5,6 +5,7 @@
 
 import { z } from 'zod';
 import { writeFile } from 'fs/promises';
+import { resolveReadmeForWrite } from '../core/paths.js';
 import { join } from 'path';
 import { existsSync } from 'fs';
 import { AIReadmeScanner, resolveExcludePatterns } from '../core/scanner.js';
@@ -76,7 +77,7 @@ export async function initAIReadme(input: InitInput) {
   if (index.readmes.length === 0) {
     // No AI_README exists at all — create one at project root
     if (!existsSync(rootReadmePath)) {
-      await writeFile(rootReadmePath, '', 'utf-8');
+      await writeFile(resolveReadmeForWrite(projectRoot, 'AI_README.md'), '', 'utf-8');
     }
 
     emptyReadmes.push({

@@ -6,7 +6,7 @@ import { ReadmeValidator } from '../core/validator.js';
 import { pickWritingGuideTier, renderWritingGuide } from '../core/writingGuide.js';
 import { buildOverBudgetGuidance } from '../core/overBudgetGuidance.js';
 import { DEFAULT_VALIDATION_CONFIG } from '../types/index.js';
-import { resolveInProject } from '../core/paths.js';
+import { resolveReadmeForWrite } from '../core/paths.js';
 
 /**
  * Zod schema for update operation
@@ -44,7 +44,7 @@ const updateOperationSchema = z.object({
  * Zod schema for update_ai_readme tool
  */
 export const updateSchema = z.object({
-  readmePath: z.string().describe('Path to the AI_README.md file to update: relative to projectRoot, or absolute'),
+  readmePath: z.string().describe('Path to the AI_README.md file to update: relative to projectRoot, or absolute. Must be named AI_README.md and lie inside projectRoot; anything else is refused.'),
   projectRoot: z
     .string()
     .describe('Project root directory. Config (.aireadme.config.json) is read from here.'),
@@ -79,7 +79,14 @@ export type UpdateInput = z.infer<typeof updateSchema>;
 export async function updateAIReadme(input: UpdateInput) {
   const { readmePath, projectRoot, operations } = input;
   // Read and write against projectRoot, but keep readmePath as given for messages.
-  const filePath = resolveInProject(projectRoot, readmePath);
+  // Only AI_README.md files inside projectRoot can be written.
+  let filePath: string;
+  try {
+    filePath = resolveReadmeForWrite(projectRoot, readmePath);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { success: false, readmePath, error: message, summary: message };
+  }
 
   // Snapshot pre-edit health so we can distinguish "AI made it worse" from
   // "file was already broken before this edit" — phrasing changes accordingly.

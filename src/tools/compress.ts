@@ -4,10 +4,10 @@ import { ReadmeValidator } from '../core/validator.js';
 import { pickWritingGuideTier } from '../core/writingGuide.js';
 import { buildOverBudgetGuidance } from '../core/overBudgetGuidance.js';
 import { DEFAULT_VALIDATION_CONFIG } from '../types/index.js';
-import { resolveInProject } from '../core/paths.js';
+import { resolveReadmeForWrite } from '../core/paths.js';
 
 export const compressSchema = z.object({
-  readmePath: z.string().describe('Path to the AI_README.md file to compress: relative to projectRoot, or absolute'),
+  readmePath: z.string().describe('Path to the AI_README.md file to compress: relative to projectRoot, or absolute. Must be named AI_README.md and lie inside projectRoot; anything else is refused.'),
   projectRoot: z
     .string()
     .describe('Project root directory. Config (.aireadme.config.json) is read from here.'),
@@ -36,10 +36,11 @@ export type CompressInput = z.infer<typeof compressSchema>;
  */
 export async function compressAIReadme(input: CompressInput) {
   const { readmePath, projectRoot, dryRun } = input;
-  const filePath = resolveInProject(projectRoot, readmePath);
   const compressor = new ReadmeCompressor();
 
   try {
+    // Only AI_README.md files inside projectRoot can be written (or dry-run read).
+    const filePath = resolveReadmeForWrite(projectRoot, readmePath);
     const result = await compressor.compress(filePath, dryRun);
 
     // Validate the post-compression file against the configured token budget.
