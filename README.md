@@ -671,8 +671,8 @@ The AI will automatically run the full cycle: `validate_ai_readmes` → `compres
 The package also runs as a command-line tool. `validate` runs the same deterministic checks as `validate_ai_readmes`: structure, token budget, and stale references. There is no LLM call, so the result is the same on every run, and CI can fail a pull request on it.
 
 ```bash
-npx -y ai-readme-mcp@1.12.5 validate            # project in the current directory
-npx -y ai-readme-mcp@1.12.5 validate packages/web --strict
+npx -y ai-readme-mcp@1.12.6 validate            # project in the current directory
+npx -y ai-readme-mcp@1.12.6 validate packages/web --strict
 ```
 
 | Option | Effect |
@@ -697,7 +697,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npx -y ai-readme-mcp@1.12.5 validate --strict
+      - run: npx -y ai-readme-mcp@1.12.6 validate --strict
 ```
 
 Pin the version, as above, so a new release cannot fail your CI unannounced. Judging whether a diff breaks a rule needs an LLM, so it stays in the agent: run the `check` workflow there.
@@ -861,6 +861,8 @@ claude mcp add --transport stdio ai-readme-manager --scope project -- node C:\Us
 
 ## 🛠️ Available MCP Tools
 
+The tools that write (`update_ai_readme`, `compress_ai_readme`, `init_ai_readme`) only write files named `AI_README.md` inside `projectRoot`, after following symlinks. Any other path is refused.
+
 ### `discover_ai_readmes`
 
 Scans your project and discovers all AI_README.md files.
@@ -958,7 +960,7 @@ Update an AI_README.md file with specified operations.
 ```typescript
 // Parameters
 {
-  readmePath: string;            // Required: Path to AI_README.md file
+  readmePath: string;            // Required: AI_README.md inside projectRoot (relative or absolute)
   projectRoot: string;           // Required: Project root (config is read from here)
   operations: Array<{            // Required: Update operations to perform
     type: 'append' | 'prepend' | 'replace' | 'insert-after' | 'insert-before';
@@ -1138,7 +1140,7 @@ Compress an AI_README.md file using deterministic filler-language removal. No LL
 ```typescript
 // Parameters
 {
-  readmePath: string;    // Required: Absolute path to AI_README.md file
+  readmePath: string;    // Required: AI_README.md inside projectRoot (relative or absolute)
   projectRoot: string;   // Required: Project root (config is read from here)
   dryRun?: boolean;      // Optional: Preview changes without writing (default: false)
 }

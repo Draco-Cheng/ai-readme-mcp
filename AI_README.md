@@ -7,7 +7,8 @@ TypeScript ESM MCP server (Node >=18). Bundled via `tsup`. Tests via `tsx --test
 - Zod schemas in tool files, NOT core. Tool handlers parse, then delegate to core — no business logic in tools
 - `src/core/` imports only `src/types/` — never `src/tools/`
 - No LLM calls in any tool — host model judges
-- ALL tools take `projectRoot`: config via `loadConfig(projectRoot)`, relative paths via `resolveInProject()`. NEVER process cwd (server cwd ≠ project). Only exception: `guidanceLevel`, read from cwd at startup (ListTools has no projectRoot)
+- Writes go through `resolveReadmeForWrite()` ONLY: target must be named AI_README.md and stay inside projectRoot after symlinks. Never write a caller-supplied path directly (awesome-copilot rejected 1.12.4 for this).
+- ALL tools take `projectRoot`: config via `loadConfig(projectRoot)`, relative read paths via `resolveInProject()`. NEVER process cwd (server cwd ≠ project). Only exception: `guidanceLevel`, read from cwd at startup (ListTools has no projectRoot)
 - `tokenBudget` = ONE knob, a TARGET not a cap: all tiers derive from it (`src/core/budget.ts`); nudge at 1.0×, error at 2×, never rejected
 - `excludePatterns` = "no READMEs here", NOT "files absent" — getContext returns no-README (else LLM calls init); stale-reference checks ignore it. Config AUGMENTS defaults, per-call REPLACES
 - Init demand ONLY when project has zero READMEs — else agent re-inits a set-up project
