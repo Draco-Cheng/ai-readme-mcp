@@ -249,7 +249,7 @@ export function formatDiffRules(result: DiffRules): string {
 
   if (result.crossReferences.length) {
     out.push('');
-    out.push('### Rules elsewhere that name a changed file (check the other side of each)');
+    out.push('### Rules elsewhere that name a changed file');
     out.push(renderCrossReferences(result.crossReferences, { names: true }));
   }
 

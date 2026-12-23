@@ -39,6 +39,7 @@ const FILES: Record<string, string> = {
   'packages/types/src/money.ts': '',
   'web/pages/form/form.ts': '',
   '.github/scripts/smoke.sh': '',
+  'libs/kit/.git/HEAD': '',
 };
 
 const readmes = Object.entries(FILES)
@@ -80,6 +81,14 @@ describe('findCrossReferences', () => {
     // No section: nothing says which rules the pointer is about.
     const flat = { path: 'api/AI_README.md', content: '# api\n\n- one rule\n- another\n- See app/shared/excel.ts.' };
     assert.deepStrictEqual(findCrossReferences(['web/app/shared/excel.ts'], [flat], ROOT), []);
+  });
+
+  it('a submodule or vendored package only speaks for its own files', () => {
+    for (const kit of ['libs/kit', 'vendor/kit', 'third_party/kit']) {
+      const guide = { path: `${kit}/docs/AI_README.md`, content: '# kit\n\n## Rules\n- Defaults live in src/config.ts' };
+      assert.deepStrictEqual(findCrossReferences(['web/src/config.ts'], [guide], ROOT), [], kit);
+      assert.strictEqual(findCrossReferences([`${kit}/src/config.ts`], [guide], ROOT).length, 1, kit);
+    }
   });
 
   it('ignores paths in code blocks', () => {
@@ -135,6 +144,7 @@ describe('through the tools', () => {
 
   it('names the README and section once for several rules', async () => {
     const { formattedPrompt } = await getContextForFile({ projectRoot: ROOT, path: 'web/pages/form/form.ts', includeRoot: true });
+    assert.match(formattedPrompt, /If one contradicts a rule above, follow the rule above/);
     assert.match(formattedPrompt, /› Form rows \(pages\/form\)\n\[L7\] - `addRow\(\)`[^\n]*\n\[L8\] - Rows keep a stable key\n/);
   });
 

@@ -9,6 +9,7 @@ import type {
 } from '../types/index.js';
 import { DEFAULT_VALIDATION_CONFIG } from '../types/index.js';
 import { deriveTokenLimits } from './budget.js';
+import { printable } from './printable.js';
 
 /**
  * ReadmeValidator - Validates AI_README.md files
@@ -438,7 +439,7 @@ export class ReadmeValidator {
       const config = JSON.parse(content);
       return config.validation || config; // Support both formats
     } catch (error) {
-      console.error(`Failed to load config from ${configPath}:`, error);
+      console.error(printable(`Failed to load config from ${configPath}: ${error}`));
       return null;
     }
   }

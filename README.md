@@ -923,7 +923,7 @@ Gets relevant AI_README context for a specific file path.
 }
 ```
 
-**Rules that tie two directories together:** a README loads for its own directory and below, so "keep `ZERO_DECIMALS` in sync with `packages/types/src/money.ts`" in `api/AI_README.md` would never reach someone editing `money.ts`. Record such a rule once, on either side, and name the other side's file path. It is then shown for that file too. To cover a whole section, name the file or directory in its heading (`## Kept in sync with packages/types`), or give the section a line that is only a pointer (`See shared/excel.ts.`).
+**Rules that tie two directories together:** a README loads for its own directory and below, so "keep `ZERO_DECIMALS` in sync with `packages/types/src/money.ts`" in `api/AI_README.md` would never reach someone editing `money.ts`. Record such a rule once, on either side, and name the other side's file path. It is then shown for that file too. To cover a whole section, name the file or directory in its heading (`## Kept in sync with packages/types`), or give the section a line that is only a pointer (`See shared/excel.ts.`). If such a rule contradicts one that loads for the file, the one that loads wins. READMEs in a submodule or a vendored package (`vendor/`, `third_party/`) only speak for files inside it.
 
 ### `get_rules_for_diff`
 

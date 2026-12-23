@@ -5,6 +5,7 @@
 import { glob } from 'glob';
 import { readFile } from 'fs/promises';
 import { dirname, join } from 'path';
+import { printable } from './printable.js';
 import type { ReadmeEntry, ReadmeIndex, ScannerOptions } from '../types/index.js';
 
 /**
@@ -117,7 +118,7 @@ export class AIReadmeScanner {
         const fullPath = join(this.projectRoot, filePath);
         content = await readFile(fullPath, 'utf-8');
       } catch (error) {
-        console.error(`Failed to read ${filePath}:`, error);
+        console.error(printable(`Failed to read ${filePath}: ${error}`));
       }
     }
 

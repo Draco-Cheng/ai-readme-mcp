@@ -62,12 +62,24 @@ describe('findDuplicateRules', () => {
     assert.deepStrictEqual(found, []);
   });
 
-  it('works in a project of two rules, and on text without spaces', () => {
+  it('works in a project of two rules', () => {
     const found = findDuplicateRules([
-      readme('AI_README.md', '- 金額一律用整數分儲存，不可用浮點數'),
-      readme('api/AI_README.md', '- 金額一律用整數分儲存，禁止浮點數'),
+      readme('AI_README.md', '- Store amounts as integer cents, never floating point'),
+      readme('api/AI_README.md', '- Amounts are stored as integer cents, floating point forbidden'),
     ]);
     assert.strictEqual(found.length, 1);
+  });
+
+  it('compares languages written without spaces between words', () => {
+    // `length` CJK characters in a row, starting at one code point
+    const cjk = (from: number, length: number) => String.fromCodePoint(...Array.from({ length }, (_, i) => from + i));
+    const rules = (childEnding: string) => [
+      readme('AI_README.md', `- ${cjk(0x4e00, 16)}`),
+      readme('api/AI_README.md', `- ${cjk(0x4e00, 12)}${childEnding}`),
+    ];
+    assert.strictEqual(findDuplicateRules(rules(cjk(0x5000, 4))).length, 1);
+    assert.strictEqual(findDuplicateRules(rules(cjk(0x5000, 40))).length, 1, 'the shorter rule is still repeated');
+    assert.deepStrictEqual(findDuplicateRules([readme('AI_README.md', `- ${cjk(0x4e00, 16)}`), readme('api/AI_README.md', `- ${cjk(0x5000, 16)}`)]), []);
   });
 });
 

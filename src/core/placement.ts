@@ -14,7 +14,7 @@
  */
 
 import { existsSync } from 'fs';
-import { dirname, join } from 'path';
+import { basename, dirname, join } from 'path';
 import type { ContextWeight, CrossReference, MisplacedSection, ReadmeEntry } from '../types/index.js';
 import { FENCE, parseRules } from './rules.js';
 
@@ -59,6 +59,19 @@ function refersTo(reference: string, readmeDir: string, target: string, projectR
   return full === null || covers(full, target);
 }
 
+/**
+ * The project a README belongs to: the nearest directory above it that is its own
+ * repository (a submodule, a nested clone) or a vendored package, else the root.
+ * Its authors are not this project's, and the paths it writes mean its own files.
+ */
+function projectOf(readmeDir: string, projectRoot: string): string {
+  for (let dir = readmeDir; dir !== '.'; dir = dirname(dir)) {
+    if (existsSync(join(projectRoot, dir, '.git'))) return dir;
+    if (/^(vendor|third[_-]party)$/i.test(basename(dirname(dir)))) return dir;
+  }
+  return '.';
+}
+
 /** "See shared/excel.ts." and nothing else. */
 function isPointer(text: string): boolean {
   const [see, ...rest] = text.replace(/^[-*+]\s+/, '').trim().split(/[\s,]+/);
@@ -72,7 +85,8 @@ function isPointer(text: string): boolean {
  * heading names the target ("## Form rules (pages/form)"; a directory counts
  * here) or a pointer line in it does ("## Excel" ... "See shared/excel.ts.").
  * A directory inside a rule does not count: "the API is `apps/backend`" would
- * reach every backend file.
+ * reach every backend file. A submodule or vendored package only speaks for its
+ * own files.
  *
  * @param targets - files (or directories) being edited
  */
@@ -84,7 +98,8 @@ export function findCrossReferences(
   const found: CrossReference[] = [];
   for (const { path, content } of readmes) {
     const dir = dirname(path);
-    const outside = targets.filter((t) => !covers(dir, t));
+    const project = projectOf(dir, projectRoot);
+    const outside = targets.filter((t) => !covers(dir, t) && covers(project, t));
     if (outside.length === 0) continue;
     const rules = parseRules(content ?? '');
     const pointers = rules.filter((rule) => rule.section && isPointer(rule.text));
@@ -103,9 +118,16 @@ export function findCrossReferences(
   return found;
 }
 
-/** As markdown: README and section once, then each rule with its line, as formatDiffRules does. */
+/**
+ * As markdown: README and section once, then each rule with its line, as
+ * formatDiffRules does. Says which rule wins, because a README elsewhere must not
+ * overrule the ones that load for the file, and is the likelier one to be outdated.
+ */
 export function renderCrossReferences(references: CrossReference[], options: { names: boolean }): string {
-  const out: string[] = [];
+  const out = [
+    'Written in READMEs of other directories, which do not load here: a change here may need one there. ' +
+      'If one contradicts a rule above, follow the rule above and report the contradiction.',
+  ];
   let group = '';
   for (const { path, section, names, line, text } of references) {
     const named = options.names ? ` (names ${names.map((n) => `\`${n}\``).join(', ')})` : '';

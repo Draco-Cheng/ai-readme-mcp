@@ -134,7 +134,6 @@ export async function getContextForFile(input: GetContextInput) {
 
   if (crossReferences.length > 0) {
     promptText += `### Rules elsewhere that name this path\n\n`;
-    promptText += `From READMEs that do not load here. They apply too: a rule that ties two places means a change here may need one there.\n`;
     promptText += `${renderCrossReferences(crossReferences, { names: false })}\n\n`;
   }
 
