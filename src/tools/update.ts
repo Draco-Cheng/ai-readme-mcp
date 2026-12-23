@@ -32,6 +32,7 @@ const updateOperationSchema = z.object({
     'Content to add/replace (rewrite: full new file).\n' +
     'Format = bulleted keywords, NOT prose paragraphs. 1 bullet ("- ") = 1 fact AI\'d get wrong from code (+why only if it stops reversion). A run-on sentence chaining facts with ";"/"then"/"—" is a wall: break it into separate bullets. Fragments.\n' +
     'KEEP = the fact (rule/invariant/trap) + why. DROP = how-to AI reads from code: WHERE it lives (paths, template names), WHAT toggles it (flags, env), the step-by-step mechanism → ONE pointer "See <file>." Naming a file is fine; describing its contents is not. Also DROP counts that go stale ("412 products") and facts about one line of one file (→ code comment there).\n' +
+    'Holds for most directories under a parent: record it in the parent\'s README, not in each child. Not for a rule about two of them: every other directory below would pay for it.\n' +
     'Ties two directories together (hand-synced copy, contract, "change X → change Y"): record it ONCE and name the other side\'s file path. get_context_for_file shows it to whoever edits that file.\n' +
     'Before append/insert, look at the target section: if it is already a dense block, add your facts as new bullets and break the existing wall into bullets too — never grow the paragraph.\n' +
     '  ❌ (wall) "Sellable = ... − reserve% then capped at max_listed; orders reserve via committed_quantity, lots untouched until ship; status→inventory only via apply_order_status_transition; ship drains UNSPEC-first."  — 4 facts in one run-on line\n' +
