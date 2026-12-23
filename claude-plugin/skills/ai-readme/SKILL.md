@@ -54,6 +54,8 @@ Not here, even when true:
 - Put a rule in the README closest to the files it governs. A README always loads together
   with every one above it, so a second copy there is waste, and copies drift into
   contradictions.
+- A rule that holds for most directories under a parent goes in the parent's README. A rule
+  about only two of them does not: every other directory below would pay for it.
 - A rule that ties two directories together (a hand-synced copy, a contract, "change X →
   change Y") is the most valuable kind, because no import shows it. Record it once and name
   the other side's file path. `get_context_for_file` shows it to whoever edits that file.
