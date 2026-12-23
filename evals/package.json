@@ -1,0 +1,17 @@
+{
+  "name": "prompt-evals",
+  "private": true,
+  "type": "module",
+  "description": "Own package: promptfoo needs a newer Node than the server and about 1 GB",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26"
+  },
+  "scripts": {
+    "eval": "node --env-file=promptfoo.env node_modules/promptfoo/dist/src/entrypoint.js eval -c promptfooconfig.mjs --no-cache -j 6",
+    "view": "node --env-file=promptfoo.env node_modules/promptfoo/dist/src/entrypoint.js view"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.273",
+    "promptfoo": "0.128.0"
+  }
+}
