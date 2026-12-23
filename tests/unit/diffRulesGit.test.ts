@@ -57,7 +57,7 @@ describe('rulesForDiffSchema base', () => {
   });
 });
 
-describe('scanner skips worktrees and virtualenvs', () => {
+describe('scanner skips worktrees, build caches and virtualenvs', () => {
   const DIR = join(process.cwd(), 'tests', 'temp-diff-rules-dot');
 
   before(async () => {
@@ -66,6 +66,8 @@ describe('scanner skips worktrees and virtualenvs', () => {
       'AI_README.md',
       '.github/AI_README.md',
       '.claude/worktrees/feat-x/AI_README.md',
+      '.nx/cache/123/apps/web/AI_README.md',
+      '.turbo/cache/AI_README.md',
       '.venv/lib/pkg/AI_README.md',
     ]) {
       await mkdir(dirname(join(DIR, rel)), { recursive: true });
@@ -77,7 +79,7 @@ describe('scanner skips worktrees and virtualenvs', () => {
     await rm(DIR, { recursive: true, force: true });
   });
 
-  it('finds .github but not .claude/worktrees or .venv', async () => {
+  it('finds .github but not .claude/worktrees, .nx, .turbo or .venv', async () => {
     const index = await new AIReadmeScanner(DIR, { excludePatterns: DEFAULT_EXCLUDE_PATTERNS }).scan();
     assert.deepEqual(index.readmes.map((r) => r.path).sort(), ['.github/AI_README.md', 'AI_README.md']);
   });

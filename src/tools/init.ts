@@ -147,7 +147,7 @@ export async function initAIReadme(input: InitInput) {
     promptText += `   Use update_ai_readme to populate. Format = bulleted keywords, NOT prose: 1 "- " bullet = 1 fact AI'd get wrong from code alone (+why only if it stops reversion). Record only non-obvious facts; skip anything AI can re-derive from the code.\n\n`;
     promptText += `   **What to include (pick what's relevant, one bullet each):**\n`;
     promptText += `   - Tech choices that are traps (a non-default/surprising one), not the whole stack AI reads from deps\n`;
-    promptText += `   - **Cross-directory dependencies** (IMPORTANT for monorepos: "UI components in libs/ui", "shared types in packages/common")\n`;
+    promptText += `   - **Coupling to another directory that the code does NOT show**: hand-synced copies, contracts, "change X → change Y". Record once, name the other side's file path. Skip what imports already show\n`;
     promptText += `   - Invariants / restrictions AI would violate (e.g., "no emoji", "never write to X directly")\n`;
     promptText += `   - For where-it-lives / how-it-works: one "See <file>." pointer, not a description of its contents\n\n`;
     promptText += `   **Example - bullets, 1 fact each:**\n`;
@@ -167,8 +167,7 @@ export async function initAIReadme(input: InitInput) {
   promptText += `1. **Run validate_ai_readmes** to check for problems\n`;
   promptText += `2. **Fix any warnings** - remove redundant content (Project Structure, Naming Conventions, Testing sections)\n`;
   promptText += `3. **Fix filler-language warnings** - compress verbose lines or run compress_ai_readme\n`;
-  promptText += `4. **Add "## Cross-directory dependencies"** section (can be empty or "None" if no external dependencies)\n`;
-  promptText += `5. **Re-validate** until all files pass with no warnings\n\n`;
+  promptText += `4. **Re-validate** until all files pass with no warnings\n\n`;
 
   promptText += `---\n\n`;
   promptText += `💡 **Remember:** AI_README is for AI, not humans. Write what helps AI understand your project - token-efficient format beats lengthy documentation.\n`;

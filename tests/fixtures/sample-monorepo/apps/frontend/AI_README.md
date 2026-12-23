@@ -3,7 +3,7 @@
 React + TS. Atomic component structure. Named exports only.
 
 ## Cross-directory dependencies
-Shared utils from `packages/shared/src/utils`. Backend API at `apps/backend`.
+`src/components/atoms/Button.tsx` props mirror the backend's button schema BY HAND.
 
 ## Styling
 - Tailwind CSS only — no CSS Modules, no inline styles

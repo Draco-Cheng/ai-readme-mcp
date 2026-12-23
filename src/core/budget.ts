@@ -35,6 +35,12 @@ const TIER_RATIOS = {
   full: 1.75, // 700 @ 400 — "needs rewrite"
 } as const;
 
+/**
+ * Everything one edit loads: its directory's README and all above it. Four
+ * levels at budget. Past that, the parents hold rules their children should.
+ */
+const CONTEXT_RATIO = 4; // 1600 @ 400
+
 /** The "ideal" target shown in prompts (aim well under the ceiling). */
 const IDEAL_RATIO = 0.5; // 200 @ 400
 
@@ -63,6 +69,11 @@ export function lightTierTokens(tokenBudget: number): number {
 /** Token count above which a file "needs rewriting" (full nudge). */
 export function fullTierTokens(tokenBudget: number): number {
   return Math.round(tokenBudget * TIER_RATIOS.full);
+}
+
+/** Target for the total tokens an edit loads from its README chain. */
+export function contextTargetTokens(tokenBudget: number): number {
+  return Math.round(tokenBudget * CONTEXT_RATIO);
 }
 
 /** The "ideally <N" target surfaced in rewrite/guide prompts. */

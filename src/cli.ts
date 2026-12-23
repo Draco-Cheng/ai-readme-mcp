@@ -9,6 +9,7 @@
 
 import { parseArgs } from 'node:util';
 import { join, relative, resolve } from 'path';
+import { printable } from './core/printable.js';
 import { validateAIReadmes } from './tools/validate.js';
 import type { ValidationIssue, ValidationResult } from './types/index.js';
 
@@ -38,7 +39,7 @@ function ghEscape(value: string, property = false): string {
 
 function formatIssue(file: string, issue: ValidationIssue): string {
   const where = issue.line ? `${file}:${issue.line}` : file;
-  return `${where}  ${issue.type}  ${issue.rule}  ${issue.message}`;
+  return printable(`${where}  ${issue.type}  ${issue.rule}  ${issue.message}`);
 }
 
 function annotation(file: string, issue: ValidationIssue): string | null {
@@ -79,7 +80,7 @@ async function runValidate(args: string[], io: CliIo): Promise<number> {
     ...(values.exclude ? { excludePatterns: values.exclude } : {}),
   });
   if (!result.success || !('results' in result)) {
-    io.err(result.message);
+    io.err(printable(result.message));
     return 2;
   }
 
@@ -89,7 +90,8 @@ async function runValidate(args: string[], io: CliIo): Promise<number> {
   const failed = results.some((r) => r.issues.some(failing));
 
   if (values.json) {
-    io.out(JSON.stringify({ ...result, passed: !failed, strict: values.strict }, null, 2));
+    // JSON already escapes line breaks. `##[` only occurs inside strings, so this parses back the same.
+    io.out(JSON.stringify({ ...result, passed: !failed, strict: values.strict }, null, 2).replace(/##\[/g, '##\\u005b'));
     return failed ? 1 : 0;
   }
 
@@ -116,6 +118,7 @@ async function runValidate(args: string[], io: CliIo): Promise<number> {
     `${results.length} AI_README file(s): ${counts.error} error(s), ${counts.warning} warning(s)` +
     (values.strict ? ' (strict)' : '');
   io.out(results.some((r) => r.issues.some((i) => i.type !== 'info')) ? `\n${summary}` : summary);
+  if (result.summary?.heaviestContext) io.out(printable(result.summary.heaviestContext));
   io.out(failed ? 'FAILED' : 'passed');
   return failed ? 1 : 0;
 }
@@ -141,7 +144,7 @@ export async function runCli(args: string[], io: CliIo): Promise<number> {
         return 2;
     }
   } catch (error) {
-    io.err(error instanceof Error ? error.message : String(error));
+    io.err(printable(error instanceof Error ? error.message : String(error)));
     return 2;
   }
 }

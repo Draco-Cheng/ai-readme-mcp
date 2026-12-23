@@ -4,7 +4,8 @@
 
 import { glob } from 'glob';
 import { readFile } from 'fs/promises';
-import { dirname, join } from 'path';
+import { dirname, join, sep } from 'path';
+import { printable } from './printable.js';
 import type { ReadmeEntry, ReadmeIndex, ScannerOptions } from '../types/index.js';
 
 /**
@@ -20,9 +21,11 @@ export const DEFAULT_EXCLUDE_PATTERNS = [
   '**/.next/**',
   '**/coverage/**',
   // With `dot: true` the scanner walks dot-directories. Claude Code worktrees
-  // hold a full copy of the repo (every AI_README twice), and virtualenvs are
-  // large trees that never hold project conventions.
+  // and monorepo build caches hold copies of the repo (an AI_README twice), and
+  // virtualenvs are large trees that never hold project conventions.
   '**/.claude/worktrees/**',
+  '**/.nx/**',
+  '**/.turbo/**',
   '**/.venv/**',
 ];
 
@@ -99,8 +102,9 @@ export class AIReadmeScanner {
    * Create a ReadmeEntry from a file path
    */
   private async createReadmeEntry(filePath: string): Promise<ReadmeEntry> {
-    // Normalize path to use forward slashes (Unix-style) for consistency
-    const normalizedPath = filePath.replace(/\\/g, '/');
+    // Forward slashes everywhere. Only Windows separates with a backslash; elsewhere
+    // it is part of a name, and converting `\x` would make the path absolute.
+    const normalizedPath = sep === '\\' ? filePath.replace(/\\/g, '/') : filePath;
     const dir = dirname(normalizedPath);
     const level = dir === '.' ? 0 : dir.split('/').length;
     const scope = dir === '.' ? 'root' : dir.replace(/\//g, '-');
@@ -115,7 +119,7 @@ export class AIReadmeScanner {
         const fullPath = join(this.projectRoot, filePath);
         content = await readFile(fullPath, 'utf-8');
       } catch (error) {
-        console.error(`Failed to read ${filePath}:`, error);
+        console.error(printable(`Failed to read ${filePath}: ${error}`));
       }
     }
 

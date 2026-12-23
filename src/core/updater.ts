@@ -1,11 +1,12 @@
 import { readFile, writeFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { dirname } from 'path';
+import { FENCE } from './rules.js';
 
 export interface UpdateOperation {
   type: 'replace' | 'append' | 'prepend' | 'insert-after' | 'insert-before' | 'rewrite';
   section?: string; // Section heading to target (e.g., "## Coding Conventions")
-  searchText?: string; // Text to search for (for replace operations)
+  searchText?: string; // Text to search for (replace; omit it to replace all of `section`)
   content: string; // Content to add/replace
 }
 
@@ -191,9 +192,31 @@ export class ReadmeUpdater {
           break;
         }
 
-        // Replace specific text
+        // A whole section by its heading. Moving a section out used to need all of
+        // it retyped as searchText; one wrong character failed the replace and left
+        // the old copy behind.
         if (!operation.searchText) {
-          throw new Error('searchText is required for replace operation');
+          if (!operation.section) {
+            throw new Error('replace needs searchText, or section to replace a whole section');
+          }
+          const start = this.findSectionIndex(updatedLines, operation.section);
+          if (start === -1) {
+            throw new Error(`Section not found: ${operation.section}`);
+          }
+          const end = this.findSectionEnd(updatedLines, start);
+          // Both of these would delete far more than the caller meant.
+          const level = this.getSectionLevel(operation.section.trim());
+          if (level === 0) {
+            throw new Error(`Not a heading: ${operation.section}. To replace a line, pass it as searchText`);
+          }
+          if (level === 1 && this.nextHeading(updatedLines, start, 6) < end) {
+            throw new Error(`${operation.section} holds every section of the file. Name one section, or use rewrite`);
+          }
+          const replacement = operation.content ? [...operation.content.split('\n'), ''] : [];
+          updatedLines.splice(start, end - start, ...replacement);
+          linesRemoved = end - start;
+          linesAdded = replacement.length;
+          break;
         }
 
         // Try exact match first
@@ -297,7 +320,13 @@ export class ReadmeUpdater {
    * @returns Index of the section, or -1 if not found
    */
   private findSectionIndex(lines: string[], section: string): number {
-    return lines.findIndex((line) => line.trim() === section.trim());
+    let inFence = false;
+    return lines.findIndex((raw) => {
+      const line = raw.trim();
+      // The same heading inside a code block is an example.
+      if (FENCE.test(line)) inFence = !inFence;
+      return !inFence && line === section.trim();
+    });
   }
 
   /**
@@ -313,21 +342,19 @@ export class ReadmeUpdater {
       return lines.length;
     }
 
-    const sectionLevel = this.getSectionLevel(startLine);
+    return this.nextHeading(lines, startIndex, this.getSectionLevel(startLine.trim()));
+  }
 
+  /** Index of the first heading after `startIndex` that is `maxLevel` or higher, or the end. */
+  private nextHeading(lines: string[], startIndex: number, maxLevel: number): number {
+    let inFence = false;
     for (let i = startIndex + 1; i < lines.length; i++) {
-      const line = lines[i];
-      if (!line) continue;
-
-      const trimmedLine = line.trim();
-      if (trimmedLine.startsWith('#')) {
-        const level = this.getSectionLevel(trimmedLine);
-        if (level <= sectionLevel) {
-          return i;
-        }
-      }
+      const line = (lines[i] ?? '').trim();
+      // A "# comment" in a code block, or "#123" in prose, is not a heading.
+      if (FENCE.test(line)) inFence = !inFence;
+      const level = inFence ? 0 : this.getSectionLevel(line);
+      if (level > 0 && level <= maxLevel) return i;
     }
-
     return lines.length;
   }
 

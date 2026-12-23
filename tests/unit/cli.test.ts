@@ -3,6 +3,7 @@ import assert from 'node:assert';
 import { mkdir, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { runCli, type CliIo } from '../../src/cli.js';
+import { printable } from '../../src/core/printable.js';
 
 const ROOT = join(process.cwd(), 'tests', 'temp-cli');
 
@@ -55,6 +56,17 @@ describe('CLI', () => {
     assert.strictEqual(await runCli(['validate', join(ROOT, 'empty')], t.value), 1);
   });
 
+  it('prints a heavy README chain without failing on it: no single file is at fault', async () => {
+    const heavy = join(ROOT, 'heavy');
+    await mkdir(join(heavy, 'pkg'), { recursive: true });
+    await writeFile(join(heavy, '.aireadme.config.json'), '{ "tokenBudget": 10, "tokenLimits": { "good": 900, "warning": 900, "error": 900 } }');
+    await writeFile(join(heavy, 'AI_README.md'), `# Root\n\n## Rules\n- ${'alpha beta gamma delta '.repeat(5)}\n`);
+    await writeFile(join(heavy, 'pkg', 'AI_README.md'), '# Pkg\n\n## Rules\n- ships on friday\n');
+    const t = io();
+    assert.strictEqual(await runCli(['validate', heavy, '--strict'], t.value), 0, t.out.join('\n'));
+    assert.match(t.out.join('\n'), /Heaviest context: an edit in pkg loads \d+ tokens of rules \(target 40\)/);
+  });
+
   it('prints GitHub annotations only inside Actions', async () => {
     const plain = io();
     await runCli(['validate', join(ROOT, 'stale')], plain.value);
@@ -66,6 +78,39 @@ describe('CLI', () => {
       actions.out.some((l) => l.startsWith('::warning file=tests/temp-cli/stale/AI_README.md,line=4,')),
       actions.out.join('\n')
     );
+  });
+
+  it('text from the checked repo cannot become a workflow command', async (t) => {
+    const evil = join(ROOT, 'evil');
+    const heading = '## Rows\r::add-mask::a ##[add-mask]b (pages/form)';
+    await mkdir(join(evil, 'pages', 'form'), { recursive: true });
+    await mkdir(join(evil, 'pages', 'stock'), { recursive: true });
+    await writeFile(join(evil, 'pages', 'form', 'AI_README.md'), '# Form\n\n## Rules\n- save drafts\n');
+    await writeFile(join(evil, 'pages', 'stock', 'AI_README.md'), `# Stock\n\n${heading}\n- keep a stable key\n`);
+    await writeFile(join(evil, '.aireadme.config.json'), 'x\n::add-mask::c\n');
+    const logged: string[] = [];
+    t.mock.method(console, 'error', (...args: unknown[]) => logged.push(args.map(String).join(' ')));
+
+    const actions = io({ GITHUB_ACTIONS: 'true' });
+    await runCli(['validate', evil], actions.value);
+    assert.ok(actions.out.some((l) => l.includes('misplaced-section')), actions.out.join('\n'));
+    assert.strictEqual(logged.length, 1, 'the broken config is reported');
+    // As the runner reads it: `::` first on a line, or `##[` anywhere, is a command.
+    const lines = [...actions.out, ...logged].join('\n').split(/\r\n|\r|\n/).map((l) => l.trim());
+    const ours = lines.filter((l) => l.startsWith('::'));
+    assert.ok(ours.length > 0 && ours.every((l) => l.startsWith('::warning file=')), ours.join('\n'));
+    assert.deepStrictEqual(lines.filter((l) => !l.startsWith('::') && l.includes('##[')), []);
+
+    const json = io({ GITHUB_ACTIONS: 'true' });
+    await runCli(['validate', evil, '--json'], json.value);
+    const raw = json.out.join('\n');
+    assert.ok(!raw.includes('##['));
+    assert.ok(JSON.stringify(JSON.parse(raw)).includes('##[add-mask]b'), 'the parsed value is unchanged');
+  });
+
+  it('a directory named like a command is inert too', () => {
+    assert.strictEqual(printable('::error::x/AI_README.md:4  warning'), ': :error::x/AI_README.md:4  warning');
+    assert.strictEqual(printable('src/a.ts:4  warning  plain text: kept'), 'src/a.ts:4  warning  plain text: kept');
   });
 
   it('--json prints parseable output with a passed flag', async () => {

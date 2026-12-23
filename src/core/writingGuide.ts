@@ -20,6 +20,13 @@ AI_README is read by AI, not humans. Keywords > sentences:
 - Hedging / prefixes ("You should", "Remember to", "it might be worth") — state the rule
 - Verbose phrases: "in order to" → "to", "utilize" → "use"
 - Anything AI re-derives from code: directory structure, standard naming, framework defaults, generic test commands, exhaustive lists, step-by-step how-to
+- Counts that go stale ("412 products", "37 endpoints so far") — keep the consequence: "catalog is large → lazy-load images"
+- A fact about one line of one file → code comment on that line, where every reader sees it
+
+**Where a rule goes — ONE place:**
+- The README closest to the files it governs. A README loads together with every one above it, so a second copy there is pure waste, and drifts into a contradiction.
+- Holds for most directories under a parent → the parent's README. Not for a rule about two of them: every other directory below would pay for it.
+- Ties two directories together (hand-synced copy, contract, "change X → change Y") → record once and name the other side's file path. get_context_for_file shows it to whoever edits that file. Skip what imports already show.
 
 **When unsure, CUT.** A line must earn its place; if you're not sure it does, delete it — a dropped low-value line costs nothing, a kept one costs budget every read. Don't keep a line just because it's already there.
 

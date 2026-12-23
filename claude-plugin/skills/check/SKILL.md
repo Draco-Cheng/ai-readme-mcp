@@ -42,6 +42,9 @@ only for files that a rule applies to.
 Call `get_rules_for_diff` once. It returns:
 - every AI_README covering a changed file, each ONCE, split into rules
   cited as `<README path>:<line>` and grouped by section;
+- rules in other READMEs that name a changed file, under "Rules elsewhere".
+  Each ties that file to another directory, so open the other side: this is
+  where most *counterpart missing* findings come from;
 - the root instruction files (CLAUDE.md, AGENTS.md, ...), listed but not
   parsed. Read them: their project rules count too;
 - stale references: paths those files name that no longer exist;

@@ -210,3 +210,42 @@ The server covered recording conventions (`update_ai_readme`) and injecting them
 - A pre-push reminder (a Claude Code PreToolUse hook on `git push`, warn-only) is not built yet.
 - "Required evidence" sections (for example, "a migration change needs a downgrade") would let `check` verify risk-tier rules. This needs a format decision.
 - The `check` skill's accuracy needs a repeatable eval set: planted-violation diffs with answer keys, plus clean diffs, each run N times. `learn` already emits one planted diff per recorded rule.
+
+---
+
+## Decision 003: Rules That Cross Directories
+
+**Date:** 2026-12
+**Status:** Implemented, unreleased
+**Current Implementation:** `src/core/overlap.ts` (same-subject rules), `src/core/placement.ts` (delivery, misplaced sections, context weight)
+
+### Background
+
+An audit of a real monorepo with 59 AI_READMEs found two rules that said the opposite about one form. It looked like a section left behind by a split. The git history says otherwise: the two rules were never in the same file. The first was written in another directory's README. Six weeks later the second was recorded beside the form. A README only loads for its own directory and below, so whoever wrote the second rule never saw the first, and nothing told them. The contradiction stayed for almost four months.
+
+Directory inheritance was the only delivery path, and every check read one file at a time.
+
+### Decisions
+
+1. **Record once, deliver to both sides.** A rule that ties two directories names the other side's file path. `get_context_for_file` and `get_rules_for_diff` show it for that file even though its README does not load there. Writing the rule on both sides was the alternative; that is how copies drift. A section applies as a whole when its heading names the path, or when it holds a line that is only a pointer ("See shared/excel.ts."): sending that line alone would send no rule. Two limits keep this from handing a README authority it should not have: rules that load for the file win over a rule delivered from elsewhere, and a submodule or vendored package only speaks for its own files. Within one repository, READMEs are trusted like its code: same authors, same review.
+2. **No "Cross-directory dependencies" section.** The validator used to ask every README for one, "can be empty if none". Imports are visible in the code, and an empty heading costs tokens on every read. What matters is coupling the code does not show.
+3. **Compare at write time.** `update_ai_readme` lists existing rules on the same subject. That is the one moment the writer still knows which of the two is current.
+4. **Only parent/child repeats are reported as duplicates.** Those two files always load together, so the second copy is waste by definition. Copies in sibling directories reach different files and are often deliberate.
+5. **Context weight is reported, not enforced.** The tokens one edit loads come from several files, so no single file is at fault and `--strict` does not fail on it.
+6. **No check for stale counts.** Of about 100 numbers in those READMEs, fewer than 10 were counts that would go stale; the rest were limits, ports, versions and measurements that explain a rule. A pattern cannot tell them apart, so this is writing guidance.
+
+### Measured
+
+On the same monorepo:
+
+- Delivery: 64 rules are about a file that their README does not load for, so nobody editing that file was shown them. They now reach 42 of 1,276 files, at most 11 rules each. Every other file loads exactly what it did before.
+- Duplicates: 11 reported, all real. A model reading all 59 files had listed 5 of them. Four smaller projects: 29 reported, each one the child restating its parent, sometimes in more detail.
+- Misplaced sections: 1 reported, the one holding the outdated rule above.
+- Context weight: the heaviest edit loads 3,743 tokens over four levels, against a target of 2,200 (that project sets `tokenBudget` to 550). 27 of 59 directories are over.
+- Write-time list: replaying the write that created the contradiction, with the READMEs as they were that day, names the old rule. Treating every rule as newly written, 8% would list something, and about 40 of the 46 pairs shared a subject.
+- Listing every pair that shares a code identifier found in no third rule raised the 8% to 13%. The real case is found without it, so it was left out.
+
+### Open
+
+- Two contradicting rules that share little wording are not found.
+- A cross-directory rule that names only a symbol ("mirrors the backend's `is_expired`"), not a file path, is not delivered to the other side.

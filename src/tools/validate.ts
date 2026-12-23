@@ -6,7 +6,10 @@ import { AIReadmeScanner, resolveExcludePatterns, DEFAULT_EXCLUDE_PATTERNS } fro
 import { pickWritingGuideTier, renderWritingGuide } from '../core/writingGuide.js';
 import { diagnoseOverBudget } from '../core/overBudgetGuidance.js';
 import { findStaleReferences, listProjectPaths } from '../core/references.js';
-import type { ValidationConfig } from '../types/index.js';
+import { findDuplicateRules } from '../core/overlap.js';
+import { findMisplacedSections, measureContexts } from '../core/placement.js';
+import { contextTargetTokens } from '../core/budget.js';
+import type { ContextWeight, ValidationConfig, ValidationIssue, ValidationResult } from '../types/index.js';
 import { DEFAULT_VALIDATION_CONFIG } from '../types/index.js';
 
 /**
@@ -35,6 +38,20 @@ export const validateSchema = z.object({
 });
 
 export type ValidateInput = z.infer<typeof validateSchema>;
+
+/** What the heaviest edit loads, when that is over target; '' otherwise. */
+function describeHeaviestContext(contexts: ContextWeight[], tokenBudget: number): string {
+  const target = contextTargetTokens(tokenBudget);
+  const over = contexts.filter((c) => c.tokens > target);
+  const [heaviest] = over;
+  if (!heaviest) return '';
+  const parts = heaviest.readmes.map((r) => `${r.path} ${r.tokens}`).join(' + ');
+  return (
+    `Heaviest context: an edit in ${heaviest.dir} loads ${heaviest.tokens} tokens of rules (target ${target}): ${parts}. ` +
+    `${over.length} of ${contexts.length} README directories are over. Every directory below a parent pays for it: ` +
+    `move a rule only one subdirectory needs down into that subdirectory.`
+  );
+}
 
 /**
  * Validate all AI_README.md files in a project
@@ -137,37 +154,57 @@ export async function validateAIReadmes(input: ValidateInput) {
     // Scan for all README files
     const scanner = new AIReadmeScanner(projectRoot, {
       excludePatterns: resolveExcludePatterns(excludePatterns, fileConfig?.excludePatterns),
-      cacheContent: false,
+      cacheContent: true,
     });
     const index = await scanner.scan();
 
     // Validate each README
-    const results = [];
+    const results: ValidationResult[] = [];
     const projectPaths = await listProjectPaths(projectRoot, DEFAULT_EXCLUDE_PATTERNS);
     for (const readme of index.readmes) {
       // readme.path is relative to projectRoot; reading it bare resolved it
       // against the server's cwd. Validate the real file, report the relative path.
       const result = await validator.validate(join(projectRoot, readme.path));
       result.filePath = readme.path;
-      // Stale references need the project tree, which the validator (one file
-      // at a time) does not have, so they are checked here.
-      try {
-        const content = await readFile(join(projectRoot, readme.path), 'utf-8');
-        for (const ref of findStaleReferences(readme.path, content, projectPaths)) {
-          result.issues.push({
-            type: 'warning',
-            rule: 'stale-reference',
-            line: ref.line,
-            message: `\`${ref.reference}\` matches no file or directory in the project`,
-            suggestion: 'Point the rule at the current path, or drop it if the file is gone, via update_ai_readme',
-          });
-          result.valid = false;
-        }
-      } catch {
-        // Unreadable file: the validator already reported it.
-      }
       results.push(result);
     }
+
+    // Checks that need the project tree or every README, which the validator
+    // (one file at a time) does not have.
+    const warn = (path: string, issue: Omit<ValidationIssue, 'type'>) => {
+      const result = results.find((r) => r.filePath === path);
+      if (!result) return;
+      result.issues.push({ type: 'warning', ...issue });
+      result.valid = false;
+    };
+    for (const readme of index.readmes) {
+      for (const ref of findStaleReferences(readme.path, readme.content ?? '', projectPaths)) {
+        warn(readme.path, {
+          rule: 'stale-reference',
+          line: ref.line,
+          message: `\`${ref.reference}\` matches no file or directory in the project`,
+          suggestion: 'Point the rule at the current path, or drop it if the file is gone, via update_ai_readme',
+        });
+      }
+    }
+    for (const { rule, other } of findDuplicateRules(index.readmes)) {
+      warn(rule.path, {
+        rule: 'duplicate-rule',
+        line: rule.line,
+        message: `Repeats ${other.path}:${other.line}, which always loads together with this file`,
+        suggestion: 'Keep one copy: here if only this directory needs the rule, in the parent otherwise. Two copies drift into a contradiction',
+      });
+    }
+    for (const section of findMisplacedSections(index.readmes, projectRoot)) {
+      warn(section.path, {
+        rule: 'misplaced-section',
+        line: section.line,
+        message: `"${section.heading}" is about a directory with its own README, ${section.home}`,
+        suggestion: `Move what is still true to ${section.home} and delete the section here. Rules recorded there may already contradict it`,
+      });
+    }
+    const contexts = measureContexts(results.map((r) => ({ path: r.filePath, tokens: r.stats?.tokens ?? 0 })));
+    const heaviestContext = describeHeaviestContext(contexts, tokenBudget);
 
     // Calculate overall statistics
     const totalFiles = results.length;
@@ -222,6 +259,7 @@ export async function validateAIReadmes(input: ValidateInput) {
         totalIssues,
         averageScore,
         issuesBySeverity,
+        ...(heaviestContext ? { heaviestContext } : {}),
       },
       results,
       message: buildValidationMessage(totalFiles, validFiles, totalIssues, averageScore, results, tokenBudget, diagnoses),

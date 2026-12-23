@@ -42,24 +42,60 @@ Those become a single `See <file>.` pointer.
 One `- ` bullet is one fact. A run-on chaining facts with `;` or `then` is a wall; break
 it into bullets rather than growing it.
 
+Not here, even when true:
+
+- A fact about one line of one file. Put a code comment on that line: every reader of the
+  file sees it, and nobody else pays for it.
+- A count that moves ("412 products", "37 endpoints so far"). Record the consequence instead:
+  "catalog is large → lazy-load images".
+
+## Placement: one rule, one place
+
+- Put a rule in the README closest to the files it governs. A README always loads together
+  with every one above it, so a second copy there is waste, and copies drift into
+  contradictions.
+- A rule that holds for most directories under a parent goes in the parent's README. A rule
+  about only two of them does not: every other directory below would pay for it.
+- A rule that ties two directories together (a hand-synced copy, a contract, "change X →
+  change Y") is the most valuable kind, because no import shows it. Record it once and name
+  the other side's file path. `get_context_for_file` shows it to whoever edits that file.
+- Do not list ordinary imports or keep an empty "Cross-directory dependencies" section.
+
 ---
 
 ## `audit`
 
 1. `discover_ai_readmes(projectRoot)` — list every file.
-2. `validate_ai_readmes(projectRoot)` — collect issues and token counts.
-3. Report a table: path, token count, budget status, issues.
-4. For each over-budget file, apply the decision tree below.
-5. Never fix without showing the user the plan first.
+2. `validate_ai_readmes(projectRoot)` — collect issues and token counts. It also checks the
+   files against each other: `duplicate-rule`, `misplaced-section` and
+   `summary.heaviestContext`.
+3. Read for what the tool cannot judge: rules that contradict each other, counts that have
+   moved, facts about one line of one file.
+4. Report a table: path, token count, budget status, issues.
+5. Plan the fixes in the order below. Never fix without showing the user the plan first.
 
-## `fix` — over-budget decision tree
+## `fix`
+
+Cheapest first. Each step can make the next one unnecessary.
+
+1. **`duplicate-rule`** → keep one copy: in the child if only that directory needs it, in the
+   parent otherwise.
+2. **`misplaced-section`** → compare it with the README it belongs to. Where the two
+   disagree, read the code to see which is current. Move what is still true, then delete the
+   section (`replace` with `section` and empty `content`).
+3. **`heaviestContext`** → every directory below a parent pays for it. Move a rule only one
+   subdirectory needs down into that subdirectory.
+4. **Files still over budget** → the decision tree.
+
+### Over-budget decision tree
 
 Check in this exact order; the dominant-section test wins over the section count.
 
 1. **One section ≥40% of the file** → SPLIT that section into its own AI_README in the
    relevant subdirectory.
-2. **Otherwise, ≥6 sections** → RESTRUCTURE: split the directory by feature. Needs
-   explicit user confirmation, since it moves files.
+2. **Otherwise, ≥6 sections** → RESTRUCTURE. If the directory already has subdirectories,
+   move each section that governs only one of them down first; no code moves. Still over:
+   split the directory by feature. Needs explicit user confirmation, since it moves files.
 3. **Otherwise** → REWRITE the file more densely.
 
 Try `compress_ai_readme` first — it strips filler with deterministic regex only. On

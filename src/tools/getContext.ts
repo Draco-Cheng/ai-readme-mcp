@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { minimatch } from 'minimatch';
 import { AIReadmeScanner, resolveExcludePatterns } from '../core/scanner.js';
 import { ContextRouter } from '../core/router.js';
+import { findCrossReferences, renderCrossReferences } from '../core/placement.js';
 import { ReadmeValidator } from '../core/validator.js';
 import { resolveVerbosity } from '../core/verbosity.js';
 
@@ -39,7 +40,9 @@ export const getContextSchema = z.object({
 export type GetContextInput = z.infer<typeof getContextSchema>;
 
 export async function getContextForFile(input: GetContextInput) {
-  const { projectRoot, path, includeRoot, excludePatterns } = input;
+  const { projectRoot, includeRoot, excludePatterns } = input;
+  // README paths use '/'. A Windows path matched them, but at the wrong distance.
+  const path = input.path.replace(/\\/g, '/').replace(/^\.\//, '');
 
   const config = await ReadmeValidator.loadConfig(projectRoot);
 
@@ -66,6 +69,7 @@ export async function getContextForFile(input: GetContextInput) {
       path,
       totalContexts: 0,
       contexts: [],
+      crossReferences: [],
       formattedPrompt:
         `## 📚 Project Context for: ${path}\n\n` +
         `_This path is excluded by \`excludePatterns\` — no AI_README context injected._\n`,
@@ -80,6 +84,7 @@ export async function getContextForFile(input: GetContextInput) {
   // agent into re-initializing a project that was already set up.
   const hasNoReadmes = index.readmes.length === 0;
   const noneCoverPath = contexts.length === 0 && !hasNoReadmes;
+  const crossReferences = findCrossReferences([path], index.readmes, projectRoot);
 
   // Format the response with a helpful prompt template
   const formattedContexts = contexts.map((ctx) => ({
@@ -125,7 +130,14 @@ export async function getContextForFile(input: GetContextInput) {
 
       promptText += ctx.content + '\n\n';
     }
+  }
 
+  if (crossReferences.length > 0) {
+    promptText += `### Rules elsewhere that name this path\n\n`;
+    promptText += `${renderCrossReferences(crossReferences, { names: false })}\n\n`;
+  }
+
+  if (nonEmptyContexts.length > 0) {
     // The writing-guide reminder is only useful when the agent is actually
     // WRITING an AI_README — but it gets appended to every read. In medium mode
     // collapse it to one line (update_ai_readme carries the full guidance where
@@ -150,6 +162,7 @@ export async function getContextForFile(input: GetContextInput) {
     path,
     totalContexts: contexts.length,
     contexts: formattedContexts,
+    crossReferences,
     formattedPrompt: promptText,
   };
 }
