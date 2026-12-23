@@ -35,9 +35,13 @@ const STOP_WORDS = new Set(
 );
 const CJK_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/gu;
 /** Pointers to other READMEs are navigation, not what a rule is about. */
-const README_POINTER = /[\w./-]*AI_README\.md/gi;
-/** A path is one term: `packages/types` and `packages/types/src/money.ts` share words, not a subject. */
-const PATH = /`[^`\s]*\/[^`\s]*`|[\w@.-]+(?:\/[\w@.-]+)+\.[a-z]\w{0,7}\b/g;
+const README_POINTER = /(?<![\w./-])[\w./-]*AI_README\.md/gi;
+/**
+ * A path is one term: `packages/types` and `packages/types/src/money.ts` share
+ * words, not a subject. The lookbehind and the bounds keep it linear on a very
+ * long line, as in placement.ts.
+ */
+const PATH = /`[^`\s/]*\/[^`\s]*`|(?<![\w@.-])[\w@.-]+(?:\/[\w@.-]+){1,30}\.[a-z]\w{0,7}\b/g;
 
 /** CJK has no spaces between words, so compare overlapping character pairs. */
 function characterPairs(run: string): string {

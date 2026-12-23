@@ -25,14 +25,32 @@ export function covers(dir: string, path: string): boolean {
   return dir === '.' || path === dir || path.startsWith(`${dir}/`);
 }
 
-const PATH_TOKEN = /[\w@.-]+(?:\/[\w@.-]+)+/g;
-/** Code blocks hold examples, not pointers. */
-const CODE_BLOCK = /^\s*(```|~~~)[\s\S]*?^\s*\1/gm;
+/** `dir` and each directory above it, nearest first, ending with the root '.'. */
+function ancestry(dir: string): string[] {
+  const parts = dir === '.' ? [] : dir.split('/');
+  return [...parts.map((_, i) => parts.slice(0, parts.length - i).join('/')), '.'];
+}
+
+// The lookbehinds keep these linear: without one, a 100 KB word is rescanned from
+// every character, which takes 20 seconds.
+const PATH_TOKEN = /(?<![\w@.-])[\w@.-]+(?:\/[\w@.-]+)+/g;
+const TRAILING_DOTS = /(?<!\.)\.+$/;
 const hasExtension = (path: string) => /\.[A-Za-z0-9]{1,8}$/.test(path);
 
+/** Text without its code blocks: they hold examples, not pointers. */
+function withoutCode(text: string): string {
+  let inFence = false;
+  const kept = text.split('\n').filter((line) => {
+    const fence = FENCE.test(line);
+    if (fence) inFence = !inFence;
+    return !fence && !inFence;
+  });
+  return kept.join('\n');
+}
+
 function pathsIn(text: string): string[] {
-  return (text.replace(CODE_BLOCK, '').match(PATH_TOKEN) ?? [])
-    .map((token) => token.replace(/^\.\//, '').replace(/\.+$/, ''))
+  return (withoutCode(text).match(PATH_TOKEN) ?? [])
+    .map((token) => token.replace(/^\.\//, '').replace(TRAILING_DOTS, ''))
     // "See x/AI_README.md" is a pointer between READMEs, not a rule about that file.
     .filter((token) => token.includes('/') && !token.startsWith('..') && !/AI_README\.md$/i.test(token));
 }
@@ -45,11 +63,11 @@ function pathsIn(text: string): string[] {
  * "duplicated in the other app" relies on.
  */
 function resolveNearby(reference: string, readmeDir: string, projectRoot: string): string | null {
-  for (let dir = readmeDir; ; dir = dirname(dir)) {
+  for (const dir of ancestry(readmeDir)) {
     const full = dir === '.' ? reference : `${dir}/${reference}`;
     if (existsSync(join(projectRoot, full))) return full;
-    if (dir === '.') return null;
   }
+  return null;
 }
 
 /** Does `reference`, written in a README in `readmeDir`, mean `target` or a directory holding it? */
@@ -65,11 +83,9 @@ function refersTo(reference: string, readmeDir: string, target: string, projectR
  * Its authors are not this project's, and the paths it writes mean its own files.
  */
 function projectOf(readmeDir: string, projectRoot: string): string {
-  for (let dir = readmeDir; dir !== '.'; dir = dirname(dir)) {
-    if (existsSync(join(projectRoot, dir, '.git'))) return dir;
-    if (/^(vendor|third[_-]party)$/i.test(basename(dirname(dir)))) return dir;
-  }
-  return '.';
+  const isOwnProject = (dir: string) =>
+    existsSync(join(projectRoot, dir, '.git')) || /^(vendor|third[_-]party)$/i.test(basename(dirname(dir)));
+  return ancestry(readmeDir).find((dir) => dir === '.' || isOwnProject(dir))!;
 }
 
 /** "See shared/excel.ts." and nothing else. */

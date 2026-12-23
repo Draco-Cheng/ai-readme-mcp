@@ -5,9 +5,10 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert';
 import { mkdir, readFile, rm, writeFile } from 'fs/promises';
-import { dirname, join } from 'path';
+import { dirname, join, sep } from 'path';
 import { findCrossReferences, findMisplacedSections, measureContexts } from '../../src/core/placement.js';
 import { collectDiffRules, formatDiffRules } from '../../src/core/diffRules.js';
+import { findDuplicateRules } from '../../src/core/overlap.js';
 import { DEFAULT_EXCLUDE_PATTERNS } from '../../src/core/scanner.js';
 import { getContextForFile } from '../../src/tools/getContext.js';
 import { updateAIReadme } from '../../src/tools/update.js';
@@ -132,6 +133,49 @@ it('measureContexts adds up the whole chain, heaviest first', () => {
   ]);
   assert.deepStrictEqual(contexts.map((c) => [c.dir, c.tokens]), [['a/b', 125], ['a', 120], ['ab', 101], ['.', 100]]);
   assert.deepStrictEqual(contexts[0]!.readmes.map((r) => r.path), ['AI_README.md', 'a/AI_README.md', 'a/b/AI_README.md']);
+});
+
+describe('a README written to hang the checks', () => {
+  it('a very long line takes linear time', () => {
+    const size = 60_000;
+    const lines = [
+      `- ${'a'.repeat(size)}`,
+      `- ${'a/'.repeat(size / 2)}a`,
+      `- \`${'/'.repeat(size)}`,
+      `- a/${'.'.repeat(size)}x`,
+      `- x\n  \`\`\`\n${'\n'.repeat(size)}x\n  \`\`\``,
+      `## ${'a'.repeat(size)}\n- rule`,
+    ];
+    const start = Date.now();
+    for (const line of lines) {
+      const all = [{ path: 'AI_README.md', content: '# T\n\n## R\n- rule' }, { path: 'sub/AI_README.md', content: `# S\n\n## R\n${line}` }];
+      findDuplicateRules(all);
+      findCrossReferences(['web/src/config.ts'], all, ROOT);
+      findMisplacedSections(all, ROOT);
+    }
+    // Milliseconds when linear, 20 seconds and more when not.
+    assert.ok(Date.now() - start < 3000, `${Date.now() - start} ms`);
+  });
+
+  it('a path that never reaches the root ends the walk', () => {
+    const odd = { path: '/odd/AI_README.md', content: '# odd\n\n## Rows (pages/form)\n- See src/config.ts' };
+    assert.ok(findCrossReferences(['web/src/config.ts'], [odd], ROOT));
+    assert.ok(findMisplacedSections([odd], ROOT));
+  });
+
+  it('a backslash in a directory name is not a separator outside Windows', { skip: sep === '\\' }, async () => {
+    const dir = join(ROOT, '\\odd');
+    await mkdir(dir);
+    await writeFile(join(dir, 'AI_README.md'), '# odd\n\n## Rows (pages/form)\n- See src/config.ts');
+    try {
+      const result = await validateAIReadmes({ projectRoot: ROOT });
+      assert.ok('results' in result && result.results);
+      assert.ok(result.results.some((r) => r.filePath === '\\odd/AI_README.md'), result.results.map((r) => r.filePath).join(' '));
+      await getContextForFile({ projectRoot: ROOT, path: 'web/src/config.ts', includeRoot: true });
+    } finally {
+      await rm(dir, { recursive: true });
+    }
+  });
 });
 
 describe('through the tools', () => {
