@@ -20,9 +20,11 @@ export const DEFAULT_EXCLUDE_PATTERNS = [
   '**/.next/**',
   '**/coverage/**',
   // With `dot: true` the scanner walks dot-directories. Claude Code worktrees
-  // hold a full copy of the repo (every AI_README twice), and virtualenvs are
-  // large trees that never hold project conventions.
+  // and monorepo build caches hold copies of the repo (an AI_README twice), and
+  // virtualenvs are large trees that never hold project conventions.
   '**/.claude/worktrees/**',
+  '**/.nx/**',
+  '**/.turbo/**',
   '**/.venv/**',
 ];
 

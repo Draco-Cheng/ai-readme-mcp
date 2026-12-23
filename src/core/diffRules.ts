@@ -18,6 +18,7 @@ import { AIReadmeScanner, DEFAULT_EXCLUDE_PATTERNS } from './scanner.js';
 import { ContextRouter } from './router.js';
 import { parseRules } from './rules.js';
 import { findStaleReferences, listProjectPaths } from './references.js';
+import { findCrossReferences, renderCrossReferences } from './placement.js';
 import type { DiffRules, StaleReference } from '../types/index.js';
 
 /**
@@ -107,7 +108,7 @@ export async function collectDiffRules(
   const untrackedFiles = changedFiles.filter((f) => untrackedSet.has(f));
 
   // An edited AI_README is checked by validate_ai_readmes (format, budget,
-  // stale paths), and update_ai_readme already ran conflict detection on it.
+  // stale paths), and update_ai_readme already compared it with the other READMEs.
   // Routing it would pull in the whole parent chain -- code rules that do not
   // apply to editing a README (a two-README change once cost ~10k tokens).
   const changedReadmes = changedFiles.filter(isReadme);
@@ -120,7 +121,8 @@ export async function collectDiffRules(
   }
 
   const scanner = new AIReadmeScanner(projectRoot, { excludePatterns, cacheContent: true });
-  const router = new ContextRouter(await scanner.scan());
+  const index = await scanner.scan();
+  const router = new ContextRouter(index);
 
   // README path -> changed files it covers, in first-seen order.
   const coverage = new Map<string, { content: string; files: string[]; level: number }>();
@@ -149,6 +151,13 @@ export async function collectDiffRules(
     appliesTo: appliesTo.length === routed.length && routed.length > 1 ? ['*'] : appliesTo,
     rules: parseRules(content),
   }));
+
+  // A README listed above already shows all its rules.
+  const crossReferences = findCrossReferences(
+    routed,
+    index.readmes.filter((r) => !coverage.has(r.path)),
+    projectRoot
+  );
 
   const instructionFiles = INSTRUCTION_FILES.filter((f) => existsSync(join(projectRoot, f)));
 
@@ -179,6 +188,7 @@ export async function collectDiffRules(
     binaryFiles,
     changedReadmes,
     readmes,
+    crossReferences,
     instructionFiles,
     staleReferences,
   };
@@ -235,6 +245,12 @@ export function formatDiffRules(result: DiffRules): string {
       }
       out.push(`[L${rule.line}] ${rule.text}`);
     }
+  }
+
+  if (result.crossReferences.length) {
+    out.push('');
+    out.push('### Rules elsewhere that name a changed file (check the other side of each)');
+    out.push(renderCrossReferences(result.crossReferences, { names: true }));
   }
 
   if (result.instructionFiles.length) {

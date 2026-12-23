@@ -36,6 +36,9 @@ Record a rule only when ALL hold:
    files. If a rule already covers it, the rule was there and was missed:
    say so, and consider sharpening that rule instead of adding one.
 
+A lesson about one line of one file is a code comment on that line, not a
+rule. Propose the comment instead.
+
 Most bug fixes do not earn a rule. Saying "no rule needed, because ..." is
 a valid outcome.
 
@@ -47,12 +50,16 @@ a valid outcome.
   a literal digitsInfo -- a max-0 format rounded $1.50 to USD 2".
 - Make it checkable from a diff: name the file, symbol or pattern it is
   about, so the `check` skill can tell when a change falls under it.
-- A rule that ties two places together says both: "keep X in sync with Y".
+- A rule that ties two directories together is recorded once and names the
+  other side's file path: "keep X in sync with `other/dir/y.ts`". It is then
+  shown to whoever edits that file.
 - Place it in the README closest to the files it governs, under the
   section that names its scope.
 
 Show the user the rule and its target README, then record it with
-`update_ai_readme`. Never write an AI_README with Write or Edit.
+`update_ai_readme`. Never write an AI_README with Write or Edit. If the result
+lists rules already recorded elsewhere on the same subject, settle those too:
+show the user any that contradict the new rule, and fix or delete them.
 
 ## Step 4: Leave a check case
 

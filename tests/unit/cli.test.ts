@@ -55,6 +55,17 @@ describe('CLI', () => {
     assert.strictEqual(await runCli(['validate', join(ROOT, 'empty')], t.value), 1);
   });
 
+  it('prints a heavy README chain without failing on it: no single file is at fault', async () => {
+    const heavy = join(ROOT, 'heavy');
+    await mkdir(join(heavy, 'pkg'), { recursive: true });
+    await writeFile(join(heavy, '.aireadme.config.json'), '{ "tokenBudget": 10, "tokenLimits": { "good": 900, "warning": 900, "error": 900 } }');
+    await writeFile(join(heavy, 'AI_README.md'), `# Root\n\n## Rules\n- ${'alpha beta gamma delta '.repeat(5)}\n`);
+    await writeFile(join(heavy, 'pkg', 'AI_README.md'), '# Pkg\n\n## Rules\n- ships on friday\n');
+    const t = io();
+    assert.strictEqual(await runCli(['validate', heavy, '--strict'], t.value), 0, t.out.join('\n'));
+    assert.match(t.out.join('\n'), /Heaviest context: an edit in pkg loads \d+ tokens of rules \(target 40\)/);
+  });
+
   it('prints GitHub annotations only inside Actions', async () => {
     const plain = io();
     await runCli(['validate', join(ROOT, 'stale')], plain.value);

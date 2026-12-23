@@ -175,6 +175,54 @@ describe('ReadmeUpdater', () => {
     });
   });
 
+  describe('update() - replace a whole section', () => {
+    const DOC = [
+      '# T', '', '## Keep', '```', '## Move', '```', '', '## Move', '- b', '```', '# a comment, not a heading', '```',
+      '### Sub', '- c', '#42 is an issue, not a heading', '', '## Last', '- d', '',
+    ].join('\n');
+    const KEPT = '# T\n\n## Keep\n```\n## Move\n```\n\n';
+
+    it('takes the heading, body and sub-headings, and nothing after them', async () => {
+      await writeFile(TEST_README, DOC);
+      const result = await updater.update(TEST_README, [
+        { type: 'replace', section: '## Move', content: 'Move: see sub/AI_README.md' },
+      ]);
+      assert.strictEqual(result.success, true, result.error);
+      assert.strictEqual(
+        await readFile(TEST_README, 'utf-8'),
+        `${KEPT}Move: see sub/AI_README.md\n\n## Last\n- d\n`
+      );
+    });
+
+    it('empty content deletes it', async () => {
+      await writeFile(TEST_README, DOC);
+      await updater.update(TEST_README, [{ type: 'replace', section: '## Move', content: '' }]);
+      assert.strictEqual(await readFile(TEST_README, 'utf-8'), `${KEPT}## Last\n- d\n`);
+    });
+
+    it('refuses what would delete more than one section, and leaves the file untouched', async () => {
+      await writeFile(TEST_README, DOC);
+      const refused: Array<[string | undefined, RegExp]> = [
+        ['## Gone', /Section not found: ## Gone/],
+        [undefined, /searchText, or section/],
+        ['# T', /# T holds every section of the file/],
+        ['- b', /Not a heading: - b/],
+      ];
+      for (const [section, error] of refused) {
+        const result = await updater.update(TEST_README, [{ type: 'replace', section, content: 'x' }]);
+        assert.match(result.error ?? '', error);
+      }
+      assert.strictEqual(await readFile(TEST_README, 'utf-8'), DOC);
+    });
+
+    it('takes an H1 with no sections under it', async () => {
+      await writeFile(TEST_README, '# T\n\n## A\n- a\n\n# Rule\nNo emoji\n');
+      const result = await updater.update(TEST_README, [{ type: 'replace', section: '# Rule', content: '## Rule\n- No emoji' }]);
+      assert.strictEqual(result.success, true, result.error);
+      assert.strictEqual(await readFile(TEST_README, 'utf-8'), '# T\n\n## A\n- a\n\n## Rule\n- No emoji\n');
+    });
+  });
+
   describe('update() - insert-after operation', () => {
     it('should insert content after a section', async () => {
       const result = await updater.update(TEST_README, [

@@ -197,7 +197,9 @@ export type ValidationRule =
   | 'structure'
   | 'redundant-content'
   | 'filler-language'
-  | 'stale-reference';
+  | 'stale-reference'
+  | 'duplicate-rule'
+  | 'misplaced-section';
 
 /**
  * A single compress suggestion for a line
@@ -295,6 +297,48 @@ export interface StaleReference {
   reference: string;
 }
 
+/** Where a rule is written. */
+export interface RuleLocation {
+  /** README path, relative to project root */
+  path: string;
+  /** 1-based line the rule starts on */
+  line: number;
+  text: string;
+}
+
+/** Two rules in different READMEs about the same subject. */
+export interface RuleOverlap {
+  rule: RuleLocation;
+  other: RuleLocation;
+}
+
+/** A rule in a README that does not load for a file, but names that file. */
+export interface CrossReference extends ReadmeRule {
+  /** README the rule is written in, relative to project root */
+  path: string;
+  /** The files it names, of those asked about */
+  names: string[];
+}
+
+/** A section about a directory that has its own README elsewhere. */
+export interface MisplacedSection {
+  /** README holding the section */
+  path: string;
+  /** 1-based line of the heading */
+  line: number;
+  heading: string;
+  /** README of the directory the section is about */
+  home: string;
+}
+
+/** What an edit in one directory loads: its own README and every one above it. */
+export interface ContextWeight {
+  dir: string;
+  tokens: number;
+  /** Root first */
+  readmes: Array<{ path: string; tokens: number }>;
+}
+
 /**
  * Rules that apply to a set of changed files: every README covering at least
  * one of them, each listed once with the files it covers.
@@ -316,6 +360,8 @@ export interface DiffRules {
     appliesTo: string[];
     rules: ReadmeRule[];
   }>;
+  /** Rules in READMEs not listed above that name a changed file */
+  crossReferences: CrossReference[];
   /** Project-wide agent instruction files present at the root (CLAUDE.md,
    *  AGENTS.md, ...). Listed, not parsed: their format is free-form. */
   instructionFiles: string[];

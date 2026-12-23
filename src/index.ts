@@ -140,7 +140,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
       {
         name: "validate_ai_readmes",
         description:
-          "Validate all AI_README.md files in a project. Checks token count, structure, and content quality. Returns validation results with suggestions for improvement.",
+          "Validate all AI_README.md files in a project. Checks each file (token count, structure, content quality) and the files against each other (rules repeated from a parent README, sections about another directory, the heaviest total an edit loads). Returns validation results with suggestions for improvement.",
         inputSchema: zodToJsonSchema(validateSchema),
       },
       {
@@ -178,6 +178,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
           "WHAT IT RETURNS (deterministic, no LLM call):",
           "- Every AI_README covering at least one changed file, ONCE, split into rules: one top-level bullet = one rule, cited as <README path>:<line>, grouped by section.",
           "- Which changed files each README covers.",
+          "- Rules in other READMEs that name a changed file: the other side of a cross-directory rule.",
           "- Root instruction files (CLAUDE.md, AGENTS.md, ...) to read as well; they are listed, not parsed.",
           "- Stale references: paths those files name that no longer exist.",
           "",
@@ -205,7 +206,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
           '- Follow the step-by-step instructions to inspect each directory.',
           '- Use update_ai_readme to record the conventions.',
           '- Run validate_ai_readmes to check for problems.',
-          '- Fix any warnings (remove redundant content, add Cross-directory dependencies section).',
+          '- Fix any warnings (remove redundant content, merge duplicate rules).',
           '- Re-run get_context_for_file to confirm coverage before coding.',
         ].join("\n"),
         inputSchema: zodToJsonSchema(initSchema),

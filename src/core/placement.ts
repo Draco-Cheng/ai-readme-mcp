@@ -1,0 +1,165 @@
+/**
+ * What directory inheritance gets wrong, and what it costs.
+ *
+ * A file loads the AI_READMEs in its own directory and above. That leaves two
+ * gaps this module covers:
+ *   - A rule that ties two directories together is recorded on one side only, and
+ *     the other side never loads it. Writing it on both sides is worse: the copies
+ *     drift apart. So it is recorded once, naming the other side's path, and
+ *     findCrossReferences brings it to whoever edits that path.
+ *   - Every rule in a parent is paid for by every directory below it, which no
+ *     per-file budget shows. measureContexts adds up what an edit really loads.
+ *
+ * All paths are relative to projectRoot, with forward slashes; '.' is the root.
+ */
+
+import { existsSync } from 'fs';
+import { dirname, join } from 'path';
+import type { ContextWeight, CrossReference, MisplacedSection, ReadmeEntry } from '../types/index.js';
+import { FENCE, parseRules } from './rules.js';
+
+type ReadmeText = Pick<ReadmeEntry, 'path' | 'content'>;
+
+/** True when `path` is `dir` or lies under it. */
+export function covers(dir: string, path: string): boolean {
+  return dir === '.' || path === dir || path.startsWith(`${dir}/`);
+}
+
+const PATH_TOKEN = /[\w@.-]+(?:\/[\w@.-]+)+/g;
+/** Code blocks hold examples, not pointers. */
+const CODE_BLOCK = /^\s*(```|~~~)[\s\S]*?^\s*\1/gm;
+const hasExtension = (path: string) => /\.[A-Za-z0-9]{1,8}$/.test(path);
+
+function pathsIn(text: string): string[] {
+  return (text.replace(CODE_BLOCK, '').match(PATH_TOKEN) ?? [])
+    .map((token) => token.replace(/^\.\//, '').replace(/\.+$/, ''))
+    // "See x/AI_README.md" is a pointer between READMEs, not a rule about that file.
+    .filter((token) => token.includes('/') && !token.startsWith('..') && !/AI_README\.md$/i.test(token));
+}
+
+/**
+ * READMEs write paths relative to whatever reads naturally. One that exists
+ * relative to the README's directory, or to a directory above it, means that path
+ * and nothing else. Null when none does: then it is a shortened tail
+ * (`shared/dates.ts`) and means any path ending that way, which is what
+ * "duplicated in the other app" relies on.
+ */
+function resolveNearby(reference: string, readmeDir: string, projectRoot: string): string | null {
+  for (let dir = readmeDir; ; dir = dirname(dir)) {
+    const full = dir === '.' ? reference : `${dir}/${reference}`;
+    if (existsSync(join(projectRoot, full))) return full;
+    if (dir === '.') return null;
+  }
+}
+
+/** Does `reference`, written in a README in `readmeDir`, mean `target` or a directory holding it? */
+function refersTo(reference: string, readmeDir: string, target: string, projectRoot: string): boolean {
+  if (!`/${target}/`.includes(`/${reference}/`)) return false;
+  const full = resolveNearby(reference, readmeDir, projectRoot);
+  return full === null || covers(full, target);
+}
+
+/** "See shared/excel.ts." and nothing else. */
+function isPointer(text: string): boolean {
+  const [see, ...rest] = text.replace(/^[-*+]\s+/, '').trim().split(/[\s,]+/);
+  return /^see:?$/i.test(see ?? '') && rest.every((word) => /[./`]/.test(word) || word === 'and');
+}
+
+/**
+ * Rules in READMEs that do NOT load for a target, but name it.
+ *
+ * A rule names a target by its file path. All rules of a section apply when its
+ * heading names the target ("## Form rules (pages/form)"; a directory counts
+ * here) or a pointer line in it does ("## Excel" ... "See shared/excel.ts.").
+ * A directory inside a rule does not count: "the API is `apps/backend`" would
+ * reach every backend file.
+ *
+ * @param targets - files (or directories) being edited
+ */
+export function findCrossReferences(
+  targets: string[],
+  readmes: ReadmeText[],
+  projectRoot: string
+): CrossReference[] {
+  const found: CrossReference[] = [];
+  for (const { path, content } of readmes) {
+    const dir = dirname(path);
+    const outside = targets.filter((t) => !covers(dir, t));
+    if (outside.length === 0) continue;
+    const rules = parseRules(content ?? '');
+    const pointers = rules.filter((rule) => rule.section && isPointer(rule.text));
+    for (const rule of rules) {
+      if (isPointer(rule.text)) continue;
+      const inSection = pointers.filter((p) => p.section === rule.section).map((p) => p.text);
+      const references = [
+        ...[rule.text, ...inSection].flatMap(pathsIn).filter(hasExtension),
+        ...pathsIn(rule.section),
+      ];
+      if (references.length === 0) continue;
+      const names = outside.filter((t) => references.some((ref) => refersTo(ref, dir, t, projectRoot)));
+      if (names.length > 0) found.push({ ...rule, path, names });
+    }
+  }
+  return found;
+}
+
+/** As markdown: README and section once, then each rule with its line, as formatDiffRules does. */
+export function renderCrossReferences(references: CrossReference[], options: { names: boolean }): string {
+  const out: string[] = [];
+  let group = '';
+  for (const { path, section, names, line, text } of references) {
+    const named = options.names ? ` (names ${names.map((n) => `\`${n}\``).join(', ')})` : '';
+    const heading = `#### ${path}${section ? ` › ${section}` : ''}${named}`;
+    if (heading !== group) out.push(heading);
+    group = heading;
+    out.push(`[L${line}] ${text}`);
+  }
+  return out.join('\n');
+}
+
+/** "## Kept in sync with apps/web/shared" ties two places; either side may hold it. */
+const TIES_TWO_PLACES = /\b(sync\w*|shared|contracts?|with|between|mirrors?|cross)\b|↔/i;
+
+/**
+ * Sections about a directory that has its own AI_README elsewhere. Two READMEs on
+ * one subject is how contradictions start: whoever edits that directory records
+ * new rules beside it, and the section here goes stale unseen.
+ */
+export function findMisplacedSections(readmes: ReadmeText[], projectRoot: string): MisplacedSection[] {
+  const homes = readmes.map((r) => ({ path: r.path, dir: dirname(r.path) }));
+  const found: MisplacedSection[] = [];
+  for (const { path, content } of readmes) {
+    const dir = dirname(path);
+    let inFence = false;
+    (content ?? '').split(/\r?\n/).forEach((line, i) => {
+      if (FENCE.test(line)) inFence = !inFence;
+      if (inFence || !/^#{2,6}\s/.test(line) || TIES_TWO_PLACES.test(line)) return;
+      for (const reference of pathsIn(line)) {
+        const named = hasExtension(reference) ? dirname(reference) : reference;
+        if (!named.includes('/')) continue; // one segment (`media`) fits too many directories
+        const full = resolveNearby(named, dir, projectRoot);
+        const matches = homes.filter((h) => (full === null ? h.dir.endsWith(`/${named}`) : h.dir === full));
+        const [home] = matches;
+        // More than one directory ends that way: no telling which is meant.
+        if (!home || matches.length > 1) continue;
+        if (covers(dir, home.dir) || covers(home.dir, dir)) continue;
+        found.push({ path, line: i + 1, heading: line.trim(), home: home.path });
+        return;
+      }
+    });
+  }
+  return found;
+}
+
+/** Tokens an edit in each README's directory loads, heaviest first. */
+export function measureContexts(readmes: Array<{ path: string; tokens: number }>): ContextWeight[] {
+  return readmes
+    .map(({ path }) => {
+      const dir = dirname(path);
+      const loaded = readmes
+        .filter((r) => covers(dirname(r.path), dir))
+        .sort((a, b) => a.path.split('/').length - b.path.split('/').length);
+      return { dir, tokens: loaded.reduce((sum, r) => sum + r.tokens, 0), readmes: loaded };
+    })
+    .sort((a, b) => b.tokens - a.tokens);
+}

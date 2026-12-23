@@ -254,7 +254,7 @@ export class ReadmeValidator {
         type: 'warning',
         rule: 'redundant-content',
         message: 'Found "Project Structure" section - AI can discover directories with Glob tool',
-        suggestion: 'Remove directory listings. Only mention cross-directory dependencies (e.g., "UI components in libs/ui")',
+        suggestion: 'Remove directory listings. Keep only coupling the code does not show (e.g., "`a/dates.ts` is hand-synced with `b/dates.ts`")',
       });
     }
 
@@ -321,20 +321,6 @@ export class ReadmeValidator {
           'Found an exhaustive enumeration (long inline list of endpoints/fields/files) - AI reads these from the source',
         suggestion:
           'Drop the full list. Keep only non-obvious entries or state the convention (e.g. "all routers proxy-prefixed /api") instead of listing every route.',
-      });
-    }
-
-    // Check for Cross-directory dependencies section
-    const hasCrossDirSection = lines.some((line) =>
-      /^#{1,2}\s*cross[- ]?dir(ectory)?\s*(dep(endenc(y|ies))?)?/i.test(line.trim())
-    );
-
-    if (!hasCrossDirSection) {
-      issues.push({
-        type: 'info',
-        rule: 'structure',
-        message: 'No "Cross-directory dependencies" section found',
-        suggestion: 'Add "## Cross-directory dependencies" section if this directory uses resources from other directories (can be empty if none)',
       });
     }
   }

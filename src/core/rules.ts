@@ -15,7 +15,8 @@ import type { ReadmeRule } from '../types/index.js';
 
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const TOP_BULLET = /^[-*+]\s+/;
-const FENCE = /^\s*(```|~~~)/;
+/** A line that opens or closes a code block. */
+export const FENCE = /^\s*(```|~~~)/;
 
 export function parseRules(content: string): ReadmeRule[] {
   const rules: ReadmeRule[] = [];

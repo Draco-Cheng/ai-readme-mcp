@@ -162,9 +162,10 @@ Conventions make AI output *consistent*. Recorded lessons make it *not regress*.
 - 🤝 **Team Consistency** - Every team member's AI assistant reads the same conventions from git, ensuring uniform code quality
 - 🚀 **Guided Initialization** - `init_ai_readme` tool scans for empty files and guides AI through population
 - 💣 **Captures Hard-Won Lessons** - records the trap the moment you hit it, so the fix is never quietly undone
-- 🛑 **Conflict Detection** - if a request contradicts a recorded lesson, the AI stops and asks instead of overwriting it
+- 🛑 **Conflict Detection** - if a request contradicts a recorded lesson, the AI stops and asks instead of overwriting it. When a new rule covers a subject already recorded in another directory, `update_ai_readme` lists the existing rule, so an outdated one gets fixed instead of staying as a contradiction
+- 🔗 **Cross-directory Rules** - "keep `a/dates.ts` in sync with `b/dates.ts`" is recorded once, naming the other side's path. `get_context_for_file` and `get_rules_for_diff` then show it to whoever edits either file, although its README loads for only one of them
 - 🔄 **Update & Sync** - AI can both read and update AI_README files
-- ✅ **Validation & Quality** - Ensure README consistency with token limits and structure checks, and flag paths a README names that no longer exist
+- ✅ **Validation & Quality** - Ensure README consistency with token limits and structure checks, and flag paths a README names that no longer exist, rules repeated from a parent README, and sections that belong to another directory's README
 - 🔎 **Diff Checking** - `get_rules_for_diff` collects the rules that apply to a branch, staged work or a PR; the plugin's `check` skill reports where the diff breaks one
 - 🗜️ **Auto-Compression** - `compress_ai_readme` removes filler language and verbose phrases automatically, reducing token footprint without losing information
 - 🏗️ **Monorepo Support** - Place AI_README.md files at different folder levels; the tool automatically finds and uses the most relevant one
@@ -608,7 +609,7 @@ Omitting the file is identical to `{ "tokenBudget": 400 }` — existing projects
 
 ### Excluding directories
 
-By default the scanner skips `node_modules`, `.git`, `dist`, `build`, `.next`, and `coverage`. To always ignore extra directories (e.g. generated code, a `legacy/` tree, or a `docs/` folder you don't want the agent to consult conventions for), add `excludePatterns`:
+By default the scanner skips `node_modules`, `.git`, `dist`, `build`, `.next`, `coverage`, and build caches (`.nx`, `.turbo`). To always ignore extra directories (e.g. generated code, a `legacy/` tree, or a `docs/` folder you don't want the agent to consult conventions for), add `excludePatterns`:
 
 ```json
 {
@@ -631,7 +632,7 @@ Two rules are worth overriding for some teams:
 {
   "rules": {
     "allowCodeBlocks": true,
-    "requireSections": ["## Conventions", "## Cross-directory dependencies"]
+    "requireSections": ["## Conventions"]
   }
 }
 ```
@@ -668,7 +669,7 @@ The AI will automatically run the full cycle: `validate_ai_readmes` → `compres
 
 ## 🧪 Validate in CI (CLI)
 
-The package also runs as a command-line tool. `validate` runs the same deterministic checks as `validate_ai_readmes`: structure, token budget, and stale references. There is no LLM call, so the result is the same on every run, and CI can fail a pull request on it.
+The package also runs as a command-line tool. `validate` runs the same deterministic checks as `validate_ai_readmes`: structure, token budget, stale references, repeated rules, and misplaced sections. It also prints the most tokens a single edit loads, counting parent READMEs; that line never fails the run. There is no LLM call, so the result is the same on every run, and CI can fail a pull request on it.
 
 ```bash
 npx -y ai-readme-mcp@1.12.6 validate            # project in the current directory
@@ -678,7 +679,7 @@ npx -y ai-readme-mcp@1.12.6 validate packages/web --strict
 | Option | Effect |
 |---|---|
 | `[projectRoot]` | Project to check. Default: the current directory |
-| `--strict` | Also fail on warnings, such as a stale reference |
+| `--strict` | Also fail on warnings, such as a stale reference or a repeated rule |
 | `--json` | Print the full result as JSON |
 | `--exclude <glob>` | Skip a glob. Repeatable. Replaces the default excludes |
 
@@ -911,9 +912,18 @@ Gets relevant AI_README context for a specific file path.
     distance: number;
     content: string;
   }>;
+  crossReferences: Array<{       // Rules in READMEs that do not load here, but name this path
+    path: string;
+    line: number;
+    section: string;
+    text: string;
+    names: string[];
+  }>;
   formattedPrompt: string;       // Ready-to-use formatted context
 }
 ```
+
+**Rules that tie two directories together:** a README loads for its own directory and below, so "keep `ZERO_DECIMALS` in sync with `packages/types/src/money.ts`" in `api/AI_README.md` would never reach someone editing `money.ts`. Record such a rule once, on either side, and name the other side's file path. It is then shown for that file too. To cover a whole section, name the file or directory in its heading (`## Kept in sync with packages/types`), or give the section a line that is only a pointer (`See shared/excel.ts.`).
 
 ### `get_rules_for_diff`
 
@@ -946,6 +956,13 @@ Lists the AI_README rules that apply to a set of changed files, for reviewing a 
     appliesTo: string[];         // changed files it covers; ['*'] = all of them
     rules: Array<{ line: number; section: string; text: string }>;
   }>;
+  crossReferences: Array<{       // rules in READMEs not listed above that name a changed file
+    path: string;
+    line: number;
+    section: string;
+    text: string;
+    names: string[];             // the changed files the rule names
+  }>;
   instructionFiles: string[];    // root CLAUDE.md / AGENTS.md / ... present (listed, not parsed)
   staleReferences: Array<{ file: string; line: number; reference: string }>;
 }
@@ -963,10 +980,10 @@ Update an AI_README.md file with specified operations.
   readmePath: string;            // Required: AI_README.md inside projectRoot (relative or absolute)
   projectRoot: string;           // Required: Project root (config is read from here)
   operations: Array<{            // Required: Update operations to perform
-    type: 'append' | 'prepend' | 'replace' | 'insert-after' | 'insert-before';
+    type: 'append' | 'prepend' | 'replace' | 'insert-after' | 'insert-before' | 'rewrite';
     content: string;             // Content to add or replace
-    section?: string;            // Section heading (for insert operations)
-    searchText?: string;         // Text to search for (for replace)
+    section?: string;            // Section heading (insert operations; replace without searchText)
+    searchText?: string;         // Text to search for (replace)
   }>;
 }
 
@@ -980,7 +997,7 @@ Update an AI_README.md file with specified operations.
     linesAdded: number;
     linesRemoved: number;
   }>;
-  summary: string;               // Includes reminder to use git diff
+  summary: string;               // Next steps, and existing rules on the same subject
   error?: string;                // Error message if failed
 }
 ```
@@ -989,6 +1006,8 @@ Update an AI_README.md file with specified operations.
 - Review changes: `git diff AI_README.md`
 - Undo changes: `git checkout AI_README.md`
 - Commit changes: `git add AI_README.md && git commit -m "Update AI_README"`
+
+**Existing rules on the same subject:** after a write, `summary` lists up to five rules in other READMEs that share the new rule's distinctive terms, each with its file and line. Two rules can contradict each other for months when they sit in directories that never load together. This is a word comparison, not an LLM call: the model decides whether a listed rule is outdated, a copy, or unrelated.
 
 **Example Usage:**
 
@@ -1019,6 +1038,16 @@ Update an AI_README.md file with specified operations.
     type: "replace",
     searchText: "Run tests with npm test",
     content: "Run tests with: `npm test` or `npm run test:watch`"
+  }]
+}
+
+// Replace a whole section, sub-headings included (content: "" deletes it)
+{
+  readmePath: "AI_README.md",
+  operations: [{
+    type: "replace",
+    section: "## Uploads",
+    content: "Uploads: see services/media/AI_README.md"
   }]
 }
 ```
@@ -1082,6 +1111,12 @@ Validate all AI_README.md files in your project for quality and token efficiency
 
 Also reports **stale references** (`stale-reference`, warning): a path a README names in backticks or in a `See <path>` pointer that matches no file or directory in the project. Resolution is generous (relative to the README, any parent directory, or a shortened tail of a real path), and rename notes ("`a.py` became `b.py`") are skipped, so a warning means the path is gone. Only paths with an extension or a trailing `/` and at least two segments are checked.
 
+And it checks the files against each other:
+
+- **`duplicate-rule`** (warning): a rule repeated from a README above it. The two always load together, so the second copy costs tokens on every edit and can drift into a contradiction. Copies in sibling directories are not reported, because those never load together.
+- **`misplaced-section`** (warning): a section whose heading names a directory that has its own AI_README elsewhere, such as `## Form rows (pages/form)` in `pages/stock/AI_README.md`. New rules are recorded beside the form, and the section left here goes stale unseen.
+- **`summary.heaviestContext`**: the most tokens one edit loads, adding up its directory's README and every one above it. Present when that exceeds 4× `tokenBudget`. Information only: it never makes a file invalid.
+
 ```typescript
 // Parameters
 {
@@ -1106,17 +1141,31 @@ Also reports **stale references** (`stale-reference`, warning): a path a README 
 
 // Returns
 {
-  valid: boolean;
-  totalFiles: number;
+  success: boolean;
+  projectRoot: string;
+  summary: {
+    totalFiles: number;
+    validFiles: number;
+    invalidFiles: number;
+    totalIssues: number;
+    averageScore: number;
+    issuesBySeverity: { error: number; warning: number; info: number };
+    heaviestContext?: string;
+  };
   results: Array<{
-    path: string;
+    filePath: string;
     valid: boolean;
-    tokens: number;
-    rating: 'excellent' | 'good' | 'needs-improvement' | 'too-long';
-    issues: string[];
-    suggestions: string[];
+    score: number;                 // 0-100
+    stats: { tokens: number; lines: number; characters: number };
+    issues: Array<{
+      type: 'error' | 'warning' | 'info';
+      rule: string;
+      message: string;
+      line?: number;
+      suggestion?: string;
+    }>;
   }>;
-  summary: string;
+  message: string;                 // What to fix first
 }
 ```
 

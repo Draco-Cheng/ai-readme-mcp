@@ -116,6 +116,7 @@ async function runValidate(args: string[], io: CliIo): Promise<number> {
     `${results.length} AI_README file(s): ${counts.error} error(s), ${counts.warning} warning(s)` +
     (values.strict ? ' (strict)' : '');
   io.out(results.some((r) => r.issues.some((i) => i.type !== 'info')) ? `\n${summary}` : summary);
+  if (result.summary?.heaviestContext) io.out(result.summary.heaviestContext);
   io.out(failed ? 'FAILED' : 'passed');
   return failed ? 1 : 0;
 }

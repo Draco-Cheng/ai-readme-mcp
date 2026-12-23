@@ -55,7 +55,7 @@ export function buildRewriteInstruction(
     `Rewrite reqs (keywords not prose):\n` +
     `  - Target <${tokenBudget} tokens, ideally <${ideal}. Fragments + bullets.\n` +
     `  - Bullets, 1 "- " per fact AI'd get wrong from code (+why only if it stops reversion). Run-on chaining facts with ";"/"then" = wall → break into bullets.\n` +
-    `  - KEEP only: project-specific + non-obvious — traps ("bcrypt direct, NOT passlib"), cross-dir deps, invariants/gotchas.\n` +
+    `  - KEEP only: project-specific + non-obvious — traps ("bcrypt direct, NOT passlib"), coupling between directories no import shows, invariants/gotchas.\n` +
     `  - DELETE: anything AI re-derives from code — directory structure, standard naming, framework defaults, generic test commands, code examples, exhaustive lists (endpoints/fields/per-file), step-by-step how-to.\n` +
     `  - Read the current file first to extract real signal.\n\n` +
     `Then verify with validate_ai_readmes, resume your task.\n\n` +
@@ -80,9 +80,9 @@ export function buildSplitInstruction(
     `BEFORE any other task:\n` +
     `  1. Find the dir that subsystem lives in (section names the real files/paths). Child AI_README goes THERE → get_context surfaces it only when editing that subsystem.\n` +
     `  2. Write the section to that dir's AI_README (standalone file, own # H1):\n` +
-    `       update_ai_readme({ readmePath: "<subsystem-dir>/AI_README.md", operations: [{ type: "rewrite", content: "<the section, as a standalone file with its own # H1>" }] })\n` +
-    `  3. Replace the section in ${readmePath} with ONE pointer line:\n` +
-    `       update_ai_readme({ readmePath: "${readmePath}", operations: [{ type: "replace", searchText: "<the whole section>", content: "<subsystem>: see <subsystem-dir>/AI_README.md" }] })\n\n` +
+    `       update_ai_readme({ readmePath: "<subsystem-dir>/AI_README.md", operations: [{ type: "rewrite", content: "<the section and any ### under it, as a standalone file with its own # H1>" }] })\n` +
+    `  3. Replace the section (and any ### under it) in ${readmePath} with ONE pointer line:\n` +
+    `       update_ai_readme({ readmePath: "${readmePath}", operations: [{ type: "replace", section: "${section.heading}", content: "<subsystem>: see <subsystem-dir>/AI_README.md" }] })\n\n` +
     `Why: subsystem detail stops counting against the parent on every unrelated edit; each file stays in budget → no more compress/re-bloat oscillation.\n\n` +
     `No child dir fits? → fall back to rewrite (restraint test, cut what AI re-derives).\n\n` +
     `Then verify both files with validate_ai_readmes, resume your task.`
@@ -118,11 +118,13 @@ export function buildRestructureInstruction(
     `(target <${tokenBudget}). That doc shape is usually a SYMPTOM: the directory likely hosts too many ` +
     `parallel features in one flat level. The question is NOT "how do I shrink this file" — it's "should this ` +
     `directory be regrouped into feature subdirectories". If yes, the AI_README splits naturally as a side effect.\n\n` +
-    `1. INSPECT THE ACTUAL FILES first — list the directory's contents and judge from the code (not from the ` +
+    `1. ALREADY HAS SUBDIRECTORIES? Move each section that governs only ONE of them into that subdirectory's ` +
+    `AI_README.md. No code moves, so no approval needed. Re-validate: this alone is often enough.\n` +
+    `2. Still over: INSPECT THE ACTUAL FILES — list the directory's contents and judge from the code (not from the ` +
     `AI_README's headings) whether the files fall into coherent, independent feature groups.\n` +
     `   - If they're actually cohesive (shared logic, one domain) → this signal is a false positive; fall back ` +
     `to a rewrite of the doc and do NOT touch the directory.\n` +
-    `2. If regrouping makes sense, STOP and confirm with the user before moving anything — propose the feature ` +
+    `3. If regrouping makes sense, STOP and confirm with the user before moving anything — propose the feature ` +
     `groups and wait for approval. Moving files is a visible, hard-to-reverse change.\n\n` +
     `Once approved, per feature group:\n` +
     `  - Move its files into a child directory (e.g. \`<feature>/\`) — \`git mv\` if the project is under git ` +
@@ -130,7 +132,7 @@ export function buildRestructureInstruction(
     `  - Write its conventions into \`<feature-dir>/AI_README.md\` (standalone file, own # H1):\n` +
     `      update_ai_readme({ readmePath: "<feature-dir>/AI_README.md", operations: [{ type: "rewrite", content: "<that feature's sections>" }] })\n` +
     `  - Replace the moved section in ${readmePath} with ONE pointer line:\n` +
-    `      update_ai_readme({ readmePath: "${readmePath}", operations: [{ type: "replace", searchText: "<the section>", content: "<feature>: see <feature-dir>/AI_README.md" }] })\n\n` +
+    `      update_ai_readme({ readmePath: "${readmePath}", operations: [{ type: "replace", section: "<the section heading>", content: "<feature>: see <feature-dir>/AI_README.md" }] })\n\n` +
     `Why: the codebase gets maintainable feature boundaries (the actual goal), developers stop wading through ` +
     `one flat directory, and each feature's conventions stop counting against the parent on unrelated edits.\n\n` +
     `Then verify all files with validate_ai_readmes, resume your task.`
