@@ -16,6 +16,7 @@
   - [For Cursor](#for-cursor)
   - [For GitHub Copilot (Plugin)](#for-github-copilot-plugin)
   - [For GitHub Copilot (Manual MCP Setup)](#for-github-copilot-vscode-1102)
+  - [For Google Antigravity (Plugin)](#for-google-antigravity-plugin)
   - [For Claude Desktop](#for-claude-desktop-application)
   - [For OpenClaw](#for-openclaw)
   - [Alternative Installation Methods](#alternative-installation-methods)
@@ -35,7 +36,7 @@
 
 **AI_README MCP Server** is a Model Context Protocol (MCP) server that gives AI assistants a persistent, per-directory memory of your project — not just its coding conventions, but the silent-failure traps and post-mortem lessons that are invisible in the source. It discovers, routes, and manages `AI_README.md` files so that knowledge earned once is not lost, and the same bug is not reintroduced six months later.
 
-**Works with:** GitHub Copilot (VSCode 1.102+), Claude Code, Cursor, OpenClaw, and other MCP-compatible AI tools.
+**Works with:** GitHub Copilot (VSCode 1.102+), Claude Code, Cursor, Google Antigravity, OpenClaw, and other MCP-compatible AI tools.
 
 ---
 
@@ -176,7 +177,7 @@ Conventions make AI output *consistent*. Recorded lessons make it *not regress*.
 
 ## 🚀 Installation & Setup
 
-The plugins (Claude Code, Copilot) add hooks that load the rules at session start and block direct `AI_README.md` edits. Every other setup has no hooks, so you paste the rules into your instructions file yourself. The `check` / `learn` [workflows](#-workflows-check--learn) work in every setup.
+The plugins (Claude Code, Copilot, Antigravity) add hooks that load the rules at session start and block direct `AI_README.md` edits. Every other setup has no hooks, so you paste the rules into your instructions file yourself. The `check` / `learn` [workflows](#-workflows-check--learn) work in every setup.
 
 ### For Claude Code (Plugin, Recommended)
 
@@ -316,6 +317,32 @@ copilot plugin install ai-readme@ai-readme
 ```
 
 Or install straight from the repo: `copilot plugin install Draco-Cheng/ai-readme-mcp:claude-plugin`. In VS Code, install plugins from **Customize** in the Chat side panel.
+
+### For Google Antigravity (Plugin)
+
+Antigravity loads the same `claude-plugin/` folder: the MCP server, the skills and the two hooks. The hooks were tested in the Antigravity app 2.38.0 on Windows. They are untested in the Antigravity IDE and CLI.
+
+Copy the folder into Antigravity's global plugin directory, then restart Antigravity.
+
+macOS / Linux:
+
+```bash
+git clone --depth 1 https://github.com/Draco-Cheng/ai-readme-mcp
+mkdir -p ~/.gemini/config/plugins
+cp -r ai-readme-mcp/claude-plugin ~/.gemini/config/plugins/ai-readme
+```
+
+Windows (PowerShell):
+
+```powershell
+git clone --depth 1 https://github.com/Draco-Cheng/ai-readme-mcp
+New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null
+Copy-Item -Recurse ai-readme-mcp\claude-plugin "$HOME\.gemini\config\plugins\ai-readme"
+```
+
+Antigravity asks for permission the first time the agent calls each MCP tool. The rules make the agent call `get_context_for_file` before every code task, so choose "always allow" for that one to avoid repeated prompts.
+
+To update, delete the `ai-readme` folder there and copy the new version.
 
 ### For GitHub Copilot (VSCode 1.102+)
 
@@ -539,6 +566,7 @@ Record a rule once, then check every change against it.
 |---|---|
 | Claude Code plugin | `/ai-readme:check`, `/ai-readme:learn` |
 | Copilot plugin | the plugin's `check` / `learn` skills |
+| Antigravity plugin | the plugin's `check` / `learn` skills |
 | Claude Code, manual MCP | `/mcp__ai-readme-manager__check staged`, or pick it from the `/` menu |
 | VS Code Copilot, manual MCP | `/mcp.ai-readme-manager.check` |
 
