@@ -55,9 +55,8 @@ function denyReason(tool) {
     (tool || 'file') + ' edits bypass validation, conflict detection, ' +
     'token-budget checks and quality scoring.\n\n' +
     'Use update_ai_readme instead:\n' +
-    '  update_ai_readme(projectRoot, path, operations)\n\n' +
-    'Operations: append | prepend | replace | insert_after_section | ' +
-    'insert_before_section | replace_all.\n' +
+    '  update_ai_readme(projectRoot, readmePath, operations)\n\n' +
+    'Operations: append | prepend | replace | insert-after | insert-before | rewrite.\n' +
     'To reduce an over-budget file, call compress_ai_readme first.\n' +
     'Do not work around this with shell commands.';
 }

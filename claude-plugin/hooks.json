@@ -1,0 +1,23 @@
+{
+  "ai-readme": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./src/hooks/antigravity/session.cjs",
+        "timeout": 30
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./src/hooks/antigravity/guard.cjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

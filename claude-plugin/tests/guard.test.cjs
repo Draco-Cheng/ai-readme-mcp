@@ -8,12 +8,14 @@
 'use strict';
 
 const { execFileSync } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 const R = String.raw;
 
 const HOOKS = path.join(__dirname, '..', 'src', 'hooks');
 const HOOK = path.join(HOOKS, 'claude', 'guard.cjs');
 const COPILOT_HOOK = path.join(HOOKS, 'copilot', 'guard.cjs');
+const ANTIGRAVITY_HOOK = path.join(HOOKS, 'antigravity', 'guard.cjs');
 
 function run(input, hook = HOOK) {
   return execFileSync('node', [hook], { input }).toString();
@@ -46,6 +48,19 @@ let failed = 0;
   const ok = out.includes('Do not work around this with shell commands.');
   if (!ok) failed++;
   console.log((ok ? 'ok  ' : 'FAIL') + '  deny names shell  ' + (ok ? 'yes' : 'no'));
+}
+
+// The denial tells the model how to call update_ai_readme, so its names must match the
+// tool's schema: a wrong one costs a failed call every time.
+{
+  const out = run(JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: 'AI_README.md' } }));
+  const schema = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'tools', 'update.ts'), 'utf8');
+  const types = schema.match(/type: z\s*\.enum\(\[([^\]]+)\]/)[1].match(/[a-z-]+/g).sort().join();
+  const named = JSON.parse(out).hookSpecificOutput.permissionDecisionReason
+    .match(/Operations: (.+)\./)[1].split(' | ').sort().join();
+  const ok = named === types && out.includes('readmePath') && /readmePath: z/.test(schema);
+  if (!ok) failed++;
+  console.log((ok ? 'ok  ' : 'FAIL') + '  deny matches tool schema  ' + (ok ? 'yes' : named + ' vs ' + types));
 }
 
 for (const [label, tool, filePath, want] of cases) {
@@ -122,6 +137,36 @@ for (const [label, input] of [['malformed', 'not json'], ['empty', ''], ['null',
   console.log((ok ? 'ok  ' : 'FAIL') + '  copilot ' + label.padEnd(16) + 'ALLOW (no crash)');
 }
 
-const total = cases.length + 3 + copilotCases.length + 3 + 1;
+// Antigravity adapter: payload shape captured from a live 2.38.0 session. Allow must
+// be NO output: Antigravity reads {} and a crash as deny, blocking every file write.
+const antigravityCases = [
+  ['write_file', { toolCall: { id: 'c1', name: 'write_file', args: { Path: R`c:\p\AI_README.md`, Content: 'x' } } }, 'DENY'],
+  ['edit_file', { toolCall: { id: 'c1', name: 'edit_file', args: { Path: '/p/src/AI_README.md', Target: 'a', Replacement: 'b' } } }, 'DENY'],
+  ['other file', { toolCall: { id: 'c1', name: 'write_file', args: { Path: R`c:\p\ok.md`, Content: 'AI_README.md' } } }, 'ALLOW'],
+  ['no args', { toolCall: { id: 'c1', name: 'write_file' } }, 'ALLOW'],
+  ['no toolCall', { cwd: '/p' }, 'ALLOW'],
+  ['malformed', 'not json', 'ALLOW'],
+  ['empty', '', 'ALLOW'],
+  ['null', 'null', 'ALLOW'],
+];
+
+for (const [label, payload, want] of antigravityCases) {
+  let got;
+  try {
+    const out = run(typeof payload === 'string' ? payload : JSON.stringify(payload), ANTIGRAVITY_HOOK);
+    if (out === '') got = 'ALLOW';
+    else {
+      const parsed = JSON.parse(out);
+      got = parsed.decision === 'deny' && parsed.reason ? 'DENY' : 'BAD-SHAPE';
+    }
+  } catch (e) {
+    got = 'CRASH';
+  }
+  const ok = got === want;
+  if (!ok) failed++;
+  console.log((ok ? 'ok  ' : 'FAIL') + '  antigravity ' + label.padEnd(16) + got);
+}
+
+const total = cases.length + 3 + copilotCases.length + 3 + antigravityCases.length + 2;
 console.log('\n' + (total - failed) + '/' + total + ' passed');
 if (failed) process.exit(1);

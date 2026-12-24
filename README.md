@@ -16,6 +16,7 @@
   - [For Cursor](#for-cursor)
   - [For GitHub Copilot (Plugin)](#for-github-copilot-plugin)
   - [For GitHub Copilot (Manual MCP Setup)](#for-github-copilot-vscode-1102)
+  - [For Google Antigravity (Plugin)](#for-google-antigravity-plugin)
   - [For Claude Desktop](#for-claude-desktop-application)
   - [For OpenClaw](#for-openclaw)
   - [Alternative Installation Methods](#alternative-installation-methods)
@@ -35,7 +36,7 @@
 
 **AI_README MCP Server** is a Model Context Protocol (MCP) server that gives AI assistants a persistent, per-directory memory of your project — not just its coding conventions, but the silent-failure traps and post-mortem lessons that are invisible in the source. It discovers, routes, and manages `AI_README.md` files so that knowledge earned once is not lost, and the same bug is not reintroduced six months later.
 
-**Works with:** GitHub Copilot (VSCode 1.102+), Claude Code, Cursor, OpenClaw, and other MCP-compatible AI tools.
+**Works with:** GitHub Copilot (VSCode 1.102+), Claude Code, Cursor, Google Antigravity, OpenClaw, and other MCP-compatible AI tools.
 
 ---
 
@@ -176,7 +177,7 @@ Conventions make AI output *consistent*. Recorded lessons make it *not regress*.
 
 ## 🚀 Installation & Setup
 
-The plugins (Claude Code, Copilot) add hooks that load the rules at session start and block direct `AI_README.md` edits. Every other setup has no hooks, so you paste the rules into your instructions file yourself. The `check` / `learn` [workflows](#-workflows-check--learn) work in every setup.
+The plugins (Claude Code, Copilot, Antigravity) add hooks that load the rules at session start and block direct `AI_README.md` edits. Every other setup has no hooks, so you paste the rules into your instructions file yourself. The `check` / `learn` [workflows](#-workflows-check--learn) work in every setup.
 
 ### For Claude Code (Plugin, Recommended)
 
@@ -316,6 +317,29 @@ copilot plugin install ai-readme@ai-readme
 ```
 
 Or install straight from the repo: `copilot plugin install Draco-Cheng/ai-readme-mcp:claude-plugin`. In VS Code, install plugins from **Customize** in the Chat side panel.
+
+### For Google Antigravity (Plugin)
+
+Antigravity loads the same `claude-plugin/` folder: the MCP server, the skills and the two hooks.
+
+With the [Antigravity CLI](https://antigravity.google/docs/getting-started?tab=cli):
+
+```
+agy plugin install https://github.com/Draco-Cheng/ai-readme-mcp/tree/main/claude-plugin
+```
+
+The CLI and the app share the plugin folder, so this installs it for both. To update, close Antigravity and run the same command again.
+
+Without the CLI, copy the folder yourself, then restart Antigravity:
+
+1. Download this repository (**Code > Download ZIP**, or `git clone`).
+2. Copy its `claude-plugin` folder into `~/.gemini/config/plugins/` (Windows: `%USERPROFILE%\.gemini\config\plugins\`) and rename it to `ai-readme`.
+
+To update, close Antigravity, delete the `ai-readme` folder there and copy the new version.
+
+Antigravity asks for permission the first time the agent calls each MCP tool. The rules make the agent call `get_context_for_file` before every code task, so choose "always allow" for that one to avoid repeated prompts.
+
+Tested on Windows with the app 2.38.0 and the CLI 1.6.4. The Antigravity IDE is untested.
 
 ### For GitHub Copilot (VSCode 1.102+)
 
@@ -539,6 +563,7 @@ Record a rule once, then check every change against it.
 |---|---|
 | Claude Code plugin | `/ai-readme:check`, `/ai-readme:learn` |
 | Copilot plugin | the plugin's `check` / `learn` skills |
+| Antigravity plugin | the plugin's `check` / `learn` skills |
 | Claude Code, manual MCP | `/mcp__ai-readme-manager__check staged`, or pick it from the `/` menu |
 | VS Code Copilot, manual MCP | `/mcp.ai-readme-manager.check` |
 
@@ -672,8 +697,8 @@ The AI will automatically run the full cycle: `validate_ai_readmes` → `compres
 The package also runs as a command-line tool. `validate` runs the same deterministic checks as `validate_ai_readmes`: structure, token budget, stale references, repeated rules, and misplaced sections. It also prints the most tokens a single edit loads, counting parent READMEs; that line never fails the run. There is no LLM call, so the result is the same on every run, and CI can fail a pull request on it.
 
 ```bash
-npx -y ai-readme-mcp@1.13.0 validate            # project in the current directory
-npx -y ai-readme-mcp@1.13.0 validate packages/web --strict
+npx -y ai-readme-mcp@1.14.0 validate            # project in the current directory
+npx -y ai-readme-mcp@1.14.0 validate packages/web --strict
 ```
 
 | Option | Effect |
@@ -698,7 +723,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npx -y ai-readme-mcp@1.13.0 validate --strict
+      - run: npx -y ai-readme-mcp@1.14.0 validate --strict
 ```
 
 Pin the version, as above, so a new release cannot fail your CI unannounced. Judging whether a diff breaks a rule needs an LLM, so it stays in the agent: run the `check` workflow there.
