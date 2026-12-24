@@ -320,29 +320,26 @@ Or install straight from the repo: `copilot plugin install Draco-Cheng/ai-readme
 
 ### For Google Antigravity (Plugin)
 
-Antigravity loads the same `claude-plugin/` folder: the MCP server, the skills and the two hooks. The hooks were tested in the Antigravity app 2.38.0 on Windows. They are untested in the Antigravity IDE and CLI.
+Antigravity loads the same `claude-plugin/` folder: the MCP server, the skills and the two hooks.
 
-Copy the folder into Antigravity's global plugin directory, then restart Antigravity.
+With the [Antigravity CLI](https://antigravity.google/docs/getting-started?tab=cli):
 
-macOS / Linux:
-
-```bash
-git clone --depth 1 https://github.com/Draco-Cheng/ai-readme-mcp
-mkdir -p ~/.gemini/config/plugins
-cp -r ai-readme-mcp/claude-plugin ~/.gemini/config/plugins/ai-readme
+```
+agy plugin install https://github.com/Draco-Cheng/ai-readme-mcp/tree/main/claude-plugin
 ```
 
-Windows (PowerShell):
+The CLI and the app share the plugin folder, so this installs it for both. To update, close Antigravity and run the same command again.
 
-```powershell
-git clone --depth 1 https://github.com/Draco-Cheng/ai-readme-mcp
-New-Item -ItemType Directory -Force "$HOME\.gemini\config\plugins" | Out-Null
-Copy-Item -Recurse ai-readme-mcp\claude-plugin "$HOME\.gemini\config\plugins\ai-readme"
-```
+Without the CLI, copy the folder yourself, then restart Antigravity:
+
+1. Download this repository (**Code > Download ZIP**, or `git clone`).
+2. Copy its `claude-plugin` folder into `~/.gemini/config/plugins/` (Windows: `%USERPROFILE%\.gemini\config\plugins\`) and rename it to `ai-readme`.
+
+To update, close Antigravity, delete the `ai-readme` folder there and copy the new version.
 
 Antigravity asks for permission the first time the agent calls each MCP tool. The rules make the agent call `get_context_for_file` before every code task, so choose "always allow" for that one to avoid repeated prompts.
 
-To update, delete the `ai-readme` folder there and copy the new version.
+Tested on Windows with the app 2.38.0 and the CLI 1.6.4. The Antigravity IDE is untested.
 
 ### For GitHub Copilot (VSCode 1.102+)
 
