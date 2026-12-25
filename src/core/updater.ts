@@ -2,11 +2,14 @@ import { readFile, writeFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { dirname } from 'path';
 import { FENCE } from './rules.js';
+import { detectLineEnding, toLf, withLineEnding } from './lineEndings.js';
 
 export interface UpdateOperation {
   type: 'replace' | 'append' | 'prepend' | 'insert-after' | 'insert-before' | 'rewrite';
   section?: string; // Section heading to target (e.g., "## Coding Conventions")
-  searchText?: string; // Text to search for (replace; omit it to replace all of `section`)
+  // Text to search for (replace; omit it to replace all of `section`). Must match
+  // one place; `section` picks between several
+  searchText?: string;
   content: string; // Content to add/replace
 }
 
@@ -68,6 +71,56 @@ function findClosestMatch(content: string, searchText: string): string | null {
   return contentLines.slice(bestStart, bestStart + windowSize).join('\n');
 }
 
+interface Match {
+  start: number;
+  end: number;
+}
+
+/**
+ * Every place `searchText` occurs in `content`. When it occurs nowhere, the runs
+ * of whole lines that equal it apart from trailing whitespace.
+ */
+function findMatches(content: string, searchText: string): Match[] {
+  const exact: Match[] = [];
+  for (let at = content.indexOf(searchText); at !== -1; at = content.indexOf(searchText, at + 1)) {
+    exact.push({ start: at, end: at + searchText.length });
+  }
+  if (exact.length > 0) return exact;
+
+  const trimEnds = (text: string) => text.split('\n').map((line) => line.trimEnd());
+  const wanted = trimEnds(searchText).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (wanted === '') return [];
+  const wantedLines = wanted.split('\n');
+  const lines = content.split('\n');
+  const trimmed = trimEnds(content);
+
+  const matches: Match[] = [];
+  let start = 0;
+  for (let i = 0; i <= lines.length - wantedLines.length; i++) {
+    if (wantedLines.every((line, j) => trimmed[i + j] === line)) {
+      const matched = lines.slice(i, i + wantedLines.length).join('\n');
+      matches.push({ start, end: start + matched.length });
+    }
+    start += lines[i]!.length + 1;
+  }
+  return matches;
+}
+
+/** Replacing the first of several matches edits the wrong rule and reports success, so list them instead. */
+function ambiguousMatchError(content: string, matches: Match[]): string {
+  const SHOWN = 5;
+  const lines = content.split('\n');
+  const places = matches.slice(0, SHOWN).map(({ start }) => {
+    const line = content.slice(0, start).split('\n').length;
+    return `  line ${line}: ${lines[line - 1]}`;
+  });
+  if (matches.length > SHOWN) places.push(`  ... and ${matches.length - SHOWN} more`);
+  return (
+    `searchText occurs ${matches.length} times, so nothing was changed:\n${places.join('\n')}\n` +
+    'Add a neighbouring line to searchText, or pass the section the right one is in.'
+  );
+}
+
 /**
  * ReadmeUpdater - Handles updating AI_README.md files
  *
@@ -110,13 +163,18 @@ export class ReadmeUpdater {
       if (existsSync(readmePath)) {
         content = await readFile(readmePath, 'utf-8');
       }
+      const lineEnding = detectLineEnding(content);
 
       // Apply operations
-      let updatedContent = content;
+      let updatedContent = toLf(content);
       const changes: UpdateResult['changes'] = [];
 
       for (const operation of operations) {
-        const result = await this.applyOperation(updatedContent, operation);
+        const result = await this.applyOperation(updatedContent, {
+          ...operation,
+          content: toLf(operation.content),
+          searchText: operation.searchText && toLf(operation.searchText),
+        });
         updatedContent = result.content;
         changes.push(result.change);
       }
@@ -125,7 +183,7 @@ export class ReadmeUpdater {
       updatedContent = updatedContent.replace(/\n{3,}/g, '\n\n').replace(/\n*$/, '\n');
 
       // Write updated content
-      await writeFile(readmePath, updatedContent, 'utf-8');
+      await writeFile(readmePath, withLineEnding(updatedContent, lineEnding), 'utf-8');
 
       return {
         success: true,
@@ -219,43 +277,29 @@ export class ReadmeUpdater {
           break;
         }
 
-        // Try exact match first
-        let newContent = originalContent.replace(operation.searchText, operation.content);
-
-        // If exact match fails, try normalized match (trim each line, collapse blank lines)
-        if (originalContent === newContent) {
-          const normalize = (s: string) =>
-            s.split('\n').map(l => l.trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
-
-          const normalizedOriginal = normalize(originalContent);
-          const normalizedSearch = normalize(operation.searchText);
-
-          if (normalizedOriginal.includes(normalizedSearch)) {
-            // Find and replace using normalized positions mapped back to original
-            const searchLines = normalizedSearch.split('\n');
-            const originalLines = originalContent.split('\n');
-            const trimmedLines = originalLines.map(l => l.trimEnd());
-
-            // Find the start line where normalized search begins
-            outer: for (let i = 0; i <= trimmedLines.length - searchLines.length; i++) {
-              for (let j = 0; j < searchLines.length; j++) {
-                if (trimmedLines[i + j] !== searchLines[j]) continue outer;
-              }
-              // Found match at line i
-              const matched = originalLines.slice(i, i + searchLines.length).join('\n');
-              newContent = originalContent.replace(matched, operation.content);
-              break;
-            }
-          }
-        }
-
-        if (originalContent === newContent) {
+        let matches = findMatches(originalContent, operation.searchText);
+        if (matches.length === 0) {
           const closest = findClosestMatch(originalContent, operation.searchText);
           const hint = closest
             ? `\n\nClosest match in the file (searchText must match this EXACTLY, including punctuation/whitespace):\n${closest}`
             : '';
           throw new Error(`Text not found: ${operation.searchText}${hint}`);
         }
+        if (matches.length > 1 && operation.section) {
+          matches = this.matchesInSection(originalContent, matches, operation.section);
+        }
+        if (matches.length > 1) {
+          throw new Error(ambiguousMatchError(originalContent, matches));
+        }
+
+        const { start, end } = matches[0]!;
+        if (originalContent.slice(start, end) === operation.content) {
+          throw new Error(`Nothing to change: content is the same as searchText: ${operation.searchText}`);
+        }
+
+        // By position, not String.replace: it reads `$&`, `$'` and `$$` in the new
+        // text as patterns and pastes other parts of the file into it.
+        const newContent = originalContent.slice(0, start) + operation.content + originalContent.slice(end);
 
         updatedLines = newContent.split('\n');
         linesRemoved = operation.searchText.split('\n').length;
@@ -310,6 +354,18 @@ export class ReadmeUpdater {
         linesRemoved,
       },
     };
+  }
+
+  /** The matches inside `section`, or all of them when it holds none. */
+  private matchesInSection(content: string, matches: Match[], section: string): Match[] {
+    const lines = content.split('\n');
+    const first = this.findSectionIndex(lines, section);
+    if (first === -1) return matches;
+    const offsetOf = (line: number) => lines.slice(0, line).reduce((sum, l) => sum + l.length + 1, 0);
+    const from = offsetOf(first);
+    const to = offsetOf(this.findSectionEnd(lines, first));
+    const inside = matches.filter(({ start }) => start >= from && start < to);
+    return inside.length > 0 ? inside : matches;
   }
 
   /**

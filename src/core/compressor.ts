@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import type { CompressResult, CompressSuggestion } from '../types/index.js';
+import { detectLineEnding, toLf, withLineEnding } from './lineEndings.js';
 
 /**
  * Filler pattern: [regex, replacement]
@@ -128,7 +129,7 @@ export class ReadmeCompressor {
     }
 
     const originalContent = await readFile(readmePath, 'utf-8');
-    const lines = originalContent.split('\n');
+    const lines = toLf(originalContent).split('\n');
 
     const compressedLines: string[] = [];
     const changes: CompressSuggestion[] = [];
@@ -171,7 +172,7 @@ export class ReadmeCompressor {
       }
     }
 
-    const compressedContent = compressedLines.join('\n');
+    const compressedContent = withLineEnding(compressedLines.join('\n'), detectLineEnding(originalContent));
     const tokensBefore = estimateTokens(originalContent);
     const tokensAfter = estimateTokens(compressedContent);
     const reductionPercent =

@@ -304,20 +304,27 @@ export class ReadmeValidator {
     // Heuristic: a single line packing many inline-code tokens (e.g.
     // `/auth /products /sizes ...` or `colA colB colC ...`) is a code dump.
     const INLINE_LIST_THRESHOLD = 6; // 6+ inline-code spans on one line = enumeration
-    const dumpLine = lines.find((line) => {
+    // One span of many words is a list only if the words are paths, identifiers or
+    // comma-separated (the last has no comma). A command, a CSS rule or an error
+    // message has six words too.
+    const isListSpan = (span: string) => {
+      const words = span.replace(/`/g, '').trim().split(/\s+/);
+      return (
+        words.length >= INLINE_LIST_THRESHOLD &&
+        words.slice(0, -1).every((word) => /[/._]|[a-z][A-Z]|,$/.test(word))
+      );
+    };
+    const dumpLine = lines.findIndex((line) => {
       if (line.trim().startsWith('#') || line.trim().startsWith('```')) return false;
       const inlineSpans = line.match(/`[^`]+`/g) ?? [];
-      // Either many separate spans, or one span stuffed with many space-separated tokens
-      const stuffedSpan = inlineSpans.some(
-        (s) => (s.replace(/`/g, '').trim().split(/\s+/).length) >= INLINE_LIST_THRESHOLD
-      );
-      return inlineSpans.length >= INLINE_LIST_THRESHOLD || stuffedSpan;
+      return inlineSpans.length >= INLINE_LIST_THRESHOLD || inlineSpans.some(isListSpan);
     });
 
-    if (dumpLine) {
+    if (dumpLine !== -1) {
       issues.push({
         type: 'warning',
         rule: 'redundant-content',
+        line: dumpLine + 1,
         message:
           'Found an exhaustive enumeration (long inline list of endpoints/fields/files) - AI reads these from the source',
         suggestion:

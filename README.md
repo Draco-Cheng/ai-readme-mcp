@@ -1007,8 +1007,8 @@ Update an AI_README.md file with specified operations.
   operations: Array<{            // Required: Update operations to perform
     type: 'append' | 'prepend' | 'replace' | 'insert-after' | 'insert-before' | 'rewrite';
     content: string;             // Content to add or replace
-    section?: string;            // Section heading (insert operations; replace without searchText)
-    searchText?: string;         // Text to search for (replace)
+    section?: string;            // Section heading (insert operations; replace without searchText, or to pick one of several matches)
+    searchText?: string;         // Text to search for (replace); must match one place
   }>;
 }
 
@@ -1031,6 +1031,8 @@ Update an AI_README.md file with specified operations.
 - Review changes: `git diff AI_README.md`
 - Undo changes: `git checkout AI_README.md`
 - Commit changes: `git add AI_README.md && git commit -m "Update AI_README"`
+
+**One match per `replace`:** if `searchText` occurs more than once, nothing is written and the error lists each place with its line. Add a neighbouring line to `searchText`, or pass the `section` it is in. The file keeps its line endings, CRLF or LF.
 
 **Existing rules on the same subject:** after a write, `summary` lists up to five rules in other READMEs that share the new rule's distinctive terms, each with its file and line. Two rules can contradict each other for months when they sit in directories that never load together. This is a word comparison, not an LLM call: the model decides whether a listed rule is outdated, a copy, or unrelated.
 

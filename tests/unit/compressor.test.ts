@@ -1,7 +1,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert';
 import { compressLine, ReadmeCompressor } from '../../src/core/compressor.js';
-import { writeFile, mkdir, rm } from 'fs/promises';
+import { writeFile, mkdir, rm, readFile } from 'fs/promises';
 import { join } from 'path';
 import { existsSync } from 'fs';
 
@@ -163,5 +163,14 @@ describe('ReadmeCompressor', () => {
     assert.ok(result.changes.length > 0);
     // Compressed content must differ from original
     assert.notStrictEqual(result.compressedContent, result.originalContent);
+  });
+
+  it('a CRLF file stays CRLF', async () => {
+    await writeFile(TEST_README, '# Project\r\n\r\n- You should utilize ESM\r\n- keep\r\n', 'utf-8');
+
+    const result = await new ReadmeCompressor().compress(TEST_README, false);
+
+    assert.strictEqual(result.written, true);
+    assert.strictEqual(await readFile(TEST_README, 'utf-8'), '# Project\r\n\r\n- use ESM\r\n- keep\r\n');
   });
 });

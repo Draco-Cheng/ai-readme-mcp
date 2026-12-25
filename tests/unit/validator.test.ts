@@ -286,6 +286,36 @@ describe('ReadmeValidator', () => {
     });
   });
 
+  describe('validate() - exhaustive enumeration', () => {
+    const warningFor = async (line: string) => {
+      await writeFile(TEST_README, `# T\n\n${line}\n`, 'utf-8');
+      const { issues } = await new ReadmeValidator().validate(TEST_README);
+      return issues.find((i) => i.message.includes('exhaustive enumeration'));
+    };
+
+    it('reports a long list of paths or names, with its line', async () => {
+      for (const line of [
+        '- `/auth /users /posts /tags /files /search`',
+        '- `firstName lastName zipCode homePhone workPhone faxNumber`',
+        '- `id, name, email, created_at, updated_at, status`',
+        '- `a` `b` `c` `d` `e` `f`',
+      ]) {
+        assert.strictEqual((await warningFor(line))?.line, 3, line);
+      }
+    });
+
+    it('not a command, a style rule or an error message of six words', async () => {
+      for (const line of [
+        '- Hide with `[hidden] { display: none !important }`',
+        '- Run `git log --oneline -5 --all --graph` first',
+        '- `fatal: not a git repository` or `Permission denied while reading the lock file`',
+        '- `import { Scanner } from \'./scanner.js\';`',
+      ]) {
+        assert.strictEqual(await warningFor(line), undefined, line);
+      }
+    });
+  });
+
   describe('validate() - empty README', () => {
     beforeEach(async () => {
       if (!existsSync(TEST_DIR)) {
