@@ -697,8 +697,8 @@ The AI will automatically run the full cycle: `validate_ai_readmes` → `compres
 The package also runs as a command-line tool. `validate` runs the same deterministic checks as `validate_ai_readmes`: structure, token budget, stale references, repeated rules, and misplaced sections. It also prints the most tokens a single edit loads, counting parent READMEs; that line never fails the run. There is no LLM call, so the result is the same on every run, and CI can fail a pull request on it.
 
 ```bash
-npx -y ai-readme-mcp@1.14.0 validate            # project in the current directory
-npx -y ai-readme-mcp@1.14.0 validate packages/web --strict
+npx -y ai-readme-mcp@1.14.1 validate            # project in the current directory
+npx -y ai-readme-mcp@1.14.1 validate packages/web --strict
 ```
 
 | Option | Effect |
@@ -723,7 +723,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npx -y ai-readme-mcp@1.14.0 validate --strict
+      - run: npx -y ai-readme-mcp@1.14.1 validate --strict
 ```
 
 Pin the version, as above, so a new release cannot fail your CI unannounced. Judging whether a diff breaks a rule needs an LLM, so it stays in the agent: run the `check` workflow there.
@@ -1007,8 +1007,8 @@ Update an AI_README.md file with specified operations.
   operations: Array<{            // Required: Update operations to perform
     type: 'append' | 'prepend' | 'replace' | 'insert-after' | 'insert-before' | 'rewrite';
     content: string;             // Content to add or replace
-    section?: string;            // Section heading (insert operations; replace without searchText)
-    searchText?: string;         // Text to search for (replace)
+    section?: string;            // Section heading (insert operations; replace without searchText, or to pick one of several matches)
+    searchText?: string;         // Text to search for (replace); must match one place
   }>;
 }
 
@@ -1031,6 +1031,8 @@ Update an AI_README.md file with specified operations.
 - Review changes: `git diff AI_README.md`
 - Undo changes: `git checkout AI_README.md`
 - Commit changes: `git add AI_README.md && git commit -m "Update AI_README"`
+
+**One match per `replace`:** if `searchText` occurs more than once, nothing is written and the error lists each place with its line. Add a neighbouring line to `searchText`, or pass the `section` it is in. The file keeps its line endings, CRLF or LF.
 
 **Existing rules on the same subject:** after a write, `summary` lists up to five rules in other READMEs that share the new rule's distinctive terms, each with its file and line. Two rules can contradict each other for months when they sit in directories that never load together. This is a word comparison, not an LLM call: the model decides whether a listed rule is outdated, a copy, or unrelated.
 
@@ -1237,11 +1239,13 @@ Compress an AI_README.md file using deterministic filler-language removal. No LL
 }
 ```
 
-**What it removes (prose only — code blocks are never touched):**
+**What it removes (prose only):**
 - Filler words: `just`, `really`, `basically`, `actually`, `simply`, `essentially`
 - Verbose phrases: `in order to` → `to`, `utilize` → `use`, `make sure to` → `ensure`
 - Hedging: `you should`, `remember to`, `it might be worth`, `please note that`
 - Fluff connectives: `furthermore`, `additionally`, `in addition`, `moreover`
+
+**What it leaves alone:** code blocks, inline code, quoted text, headings, file paths and URLs. A word that carries the meaning stays too: "not just X" without "just" says "not X".
 
 **Output may contain sentence fragments — this is intentional.** Token-efficient format is valid for AI_README files.
 

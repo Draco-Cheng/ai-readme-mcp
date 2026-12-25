@@ -8,7 +8,8 @@ TypeScript ESM MCP server. Tests via `tsx --test` (NOT vitest).
 - `src/core/` imports only `src/types/` — never `src/tools/`
 - No LLM calls in any tool — host model judges
 - Print README text/paths ONLY via `printable()` — GitHub runner executes `::cmd::` lines
-- Writes go through `resolveReadmeForWrite()` ONLY: target must be named AI_README.md and stay inside projectRoot after symlinks. Never write a caller-supplied path directly (awesome-copilot rejected 1.12.4 for this).
+- Writes go through `resolveReadmeForWrite()` ONLY: target must be named AI_README.md and stay inside projectRoot after symlinks (awesome-copilot rejected 1.12.4 for this)
+- README writes keep CRLF/LF via `src/core/lineEndings.ts`
 - ALL tools take `projectRoot`: config via `loadConfig(projectRoot)`, relative read paths via `resolveInProject()`. NEVER process cwd (server cwd ≠ project). Only exception: `guidanceLevel`, read from cwd at startup (ListTools has no projectRoot)
 - `tokenBudget` = ONE knob, a TARGET not a cap: all tiers derive from it (`src/core/budget.ts`); nudge at 1.0×, error at 2×, never rejected
 - `excludePatterns` = "no READMEs here", NOT "files absent" — getContext returns no-README (else LLM calls init); stale-reference checks ignore it. Config AUGMENTS defaults, per-call REPLACES

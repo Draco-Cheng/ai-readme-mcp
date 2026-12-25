@@ -23,10 +23,10 @@ const updateOperationSchema = z.object({
     '- "rewrite": replace the ENTIRE file content. ONLY use when the file is corrupted, duplicated, or so bloated that targeted operations are impractical. NEVER use for small additions or single-section updates — those should use replace or insert-after.'
   ),
   section: z.string().optional().describe(
-    'Section heading to target (e.g., "## Coding Conventions")'
+    'Section heading to target (e.g., "## Coding Conventions"). With searchText: picks the match inside it when there are several'
   ),
   searchText: z.string().optional().describe(
-    'Text to search for (replace needs this or section)'
+    'Text to search for (replace needs this or section). Must match ONE place: add a neighbouring line if it occurs more than once'
   ),
   content: z.string().describe(
     'Content to add/replace (rewrite: full new file).\n' +
@@ -127,7 +127,7 @@ export async function updateAIReadme(input: UpdateInput) {
     // Collect validation warnings
     const warnings = validation.issues
       .filter(i => i.type === 'warning' || i.type === 'error')
-      .map(i => `[${i.type.toUpperCase()}] ${i.message}`);
+      .map(i => `[${i.type.toUpperCase()}] ${i.message}${i.line ? ` (line ${i.line})` : ''}`);
 
     const workflowTip = result.changes.some(c =>
       c.operation === 'replace' || c.operation === 'append' || c.operation === 'prepend'

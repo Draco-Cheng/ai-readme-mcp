@@ -1,6 +1,7 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import { ReadmeValidator } from '../../src/core/validator.js';
+import { ReadmeCompressor } from '../../src/core/compressor.js';
 import { writeFile, mkdir, rm } from 'fs/promises';
 import { join } from 'path';
 import { existsSync } from 'fs';
@@ -283,6 +284,53 @@ describe('ReadmeValidator', () => {
         sectionIssues[0].message.includes('Architecture'),
         'Should mention missing Architecture section'
       );
+    });
+  });
+
+  it('validate() reports filler only on lines compress_ai_readme would change', async () => {
+    const fillerWarnings = async () =>
+      (await new ReadmeValidator().validate(TEST_README)).issues.filter((i) => i.rule === 'filler-language');
+    await writeFile(
+      TEST_README,
+      ['# T', '', '- You should pin versions', '- Run `just build`, not just `make`', '```', 'just build', '```', ''].join('\n'),
+      'utf-8'
+    );
+
+    const warnings = await fillerWarnings();
+    assert.strictEqual(warnings.length, 1);
+    assert.match(warnings[0]!.message, /^Found 1 line\(s\).*\n  Line 3: "- You should pin versions" → "- pin versions"$/);
+
+    await new ReadmeCompressor().compress(TEST_README);
+    assert.deepStrictEqual(await fillerWarnings(), []);
+  });
+
+  describe('validate() - exhaustive enumeration', () => {
+    const warningFor = async (line: string) => {
+      await writeFile(TEST_README, `# T\n\n${line}\n`, 'utf-8');
+      const { issues } = await new ReadmeValidator().validate(TEST_README);
+      return issues.find((i) => i.message.includes('exhaustive enumeration'));
+    };
+
+    it('reports a long list of paths or names, with its line', async () => {
+      for (const line of [
+        '- `/auth /users /posts /tags /files /search`',
+        '- `firstName lastName zipCode homePhone workPhone faxNumber`',
+        '- `id, name, email, created_at, updated_at, status`',
+        '- `a` `b` `c` `d` `e` `f`',
+      ]) {
+        assert.strictEqual((await warningFor(line))?.line, 3, line);
+      }
+    });
+
+    it('not a command, a style rule or an error message of six words', async () => {
+      for (const line of [
+        '- Hide with `[hidden] { display: none !important }`',
+        '- Run `git log --oneline -5 --all --graph` first',
+        '- `fatal: not a git repository` or `Permission denied while reading the lock file`',
+        '- `import { Scanner } from \'./scanner.js\';`',
+      ]) {
+        assert.strictEqual(await warningFor(line), undefined, line);
+      }
     });
   });
 

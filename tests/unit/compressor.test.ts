@@ -1,7 +1,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert';
 import { compressLine, ReadmeCompressor } from '../../src/core/compressor.js';
-import { writeFile, mkdir, rm } from 'fs/promises';
+import { writeFile, mkdir, rm, readFile } from 'fs/promises';
 import { join } from 'path';
 import { existsSync } from 'fs';
 
@@ -19,6 +19,60 @@ describe('compressLine', () => {
     assert.strictEqual(compressLine('Use Tailwind CSS.'), null);
     assert.strictEqual(compressLine('Run tests before push.'), null);
     assert.strictEqual(compressLine(''), null);
+  });
+
+  it('leaves code, paths, URLs, hyphenated words and quoted text alone', () => {
+    for (const line of [
+      '- Build with `just build`, never `make`',
+      '- Call `utilize()` first',
+      '- Double backticks: ``just `x` ``',
+      '- See docs/just/setup.md',
+      '- See https://example.com/really/simply',
+      '- Load just-in-time',
+      '- The label reads "Just now"',
+    ]) {
+      assert.strictEqual(compressLine(line), null, line);
+    }
+    // The prose around them is still compressed. Spacing inside them stays.
+    assert.strictEqual(
+      compressLine('- You should really run `just  build` in apps/just/')?.compressed,
+      '- run `just  build` in apps/just/'
+    );
+  });
+
+  it('keeps a word that changes what the rule says', () => {
+    for (const line of [
+      '- Check the role on the server, not just in the form',
+      '- Check both, NOT **just** the first',
+      "- Don't just retry: log it",
+      '- Validate the whole form rather than just one field',
+      '- Never simply cast',
+      '- Make sure the server is running',
+      '- In addition to lint, run the tests',
+      '- Retry however long it takes',
+    ]) {
+      assert.strictEqual(compressLine(line), null, line);
+    }
+    assert.strictEqual(compressLine('- It just works, not just here')?.compressed, '- It works, not just here');
+  });
+
+  it('a very long line takes linear time', () => {
+    const size = 60_000;
+    const start = Date.now();
+    for (const text of [
+      'a'.repeat(size),
+      'a/'.repeat(size / 2),
+      '`'.repeat(size),
+      Array.from({ length: 340 }, (_, i) => '`'.repeat(i + 1)).join(' '),
+      '"'.repeat(size + 1),
+      '“'.repeat(size),
+      'just '.repeat(size / 5),
+      `not${' '.repeat(size)}just`,
+    ]) {
+      compressLine(`- ${text}`);
+    }
+    // validate runs this on every README of a pull request, in CI.
+    assert.ok(Date.now() - start < 3000, `${Date.now() - start} ms`);
   });
 
   it('shortens "in order to" → "to"', () => {
@@ -140,16 +194,17 @@ describe('ReadmeCompressor', () => {
   });
 
   it('does not modify code blocks', async () => {
-    const codeBlock = '```typescript\n// you should utilize this pattern\nconst x = utilize(foo);\n```';
-    const content = `# Project\n\n${codeBlock}\n\nUse ESM imports.\n`;
-    await writeFile(TEST_README, content, 'utf-8');
+    for (const fence of ['```', '~~~']) {
+      const codeBlock = `${fence}typescript\n// you should utilize this pattern\nconst x = utilize(foo);\n${fence}`;
+      const content = `# Project\n\n${codeBlock}\n\nUse ESM imports.\n`;
+      await writeFile(TEST_README, content, 'utf-8');
 
-    const compressor = new ReadmeCompressor();
-    const result = await compressor.compress(TEST_README, true);
+      const compressor = new ReadmeCompressor();
+      const result = await compressor.compress(TEST_README, true);
 
-    // Code block lines must be unchanged
-    assert.ok(result.compressedContent.includes('// you should utilize this pattern'));
-    assert.ok(result.compressedContent.includes('const x = utilize(foo);'));
+      // Code block lines must be unchanged
+      assert.strictEqual(result.compressedContent, content);
+    }
   });
 
   it('writes file when dryRun is false and changes exist', async () => {
@@ -163,5 +218,14 @@ describe('ReadmeCompressor', () => {
     assert.ok(result.changes.length > 0);
     // Compressed content must differ from original
     assert.notStrictEqual(result.compressedContent, result.originalContent);
+  });
+
+  it('a CRLF file stays CRLF', async () => {
+    await writeFile(TEST_README, '# Project\r\n\r\n- You should utilize ESM\r\n- keep\r\n', 'utf-8');
+
+    const result = await new ReadmeCompressor().compress(TEST_README, false);
+
+    assert.strictEqual(result.written, true);
+    assert.strictEqual(await readFile(TEST_README, 'utf-8'), '# Project\r\n\r\n- use ESM\r\n- keep\r\n');
   });
 });

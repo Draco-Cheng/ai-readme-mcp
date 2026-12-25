@@ -29,7 +29,7 @@ export type CompressInput = z.infer<typeof compressSchema>;
  * - Removes filler words (just, really, basically, actually...)
  * - Shortens verbose phrases ("in order to" → "to", "utilize" → "use"...)
  * - Removes hedging ("you should", "make sure to", "it might be worth"...)
- * - Never touches code blocks, inline code, headings, or technical terms
+ * - Never touches code blocks, inline code, quoted text, headings, paths or URLs
  *
  * @param input - Compress parameters
  * @returns Compression result with token diff and list of changes

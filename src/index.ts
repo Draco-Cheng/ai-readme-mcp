@@ -159,7 +159,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
           "- Shortens verbose phrases: 'in order to' → 'to', 'utilize' → 'use', 'make sure to' → 'ensure'",
           "- Removes hedging: 'you should', 'remember to', 'it might be worth', 'please note that'",
           "- Removes fluff connectives: furthermore, additionally, in addition, moreover",
-          "- NEVER modifies: code blocks (``` fenced), inline code (`...`), headings, file paths, URLs, commands",
+          "- NEVER modifies: code blocks, inline code (`...`), quoted text, headings, file paths, URLs. Keeps 'not just X': without 'just' it says 'not X'",
           "- Output may contain sentence fragments — this is intentional. Fragments are valid token-efficient format.",
           "",
           "USE dryRun:true FIRST to preview changes before writing.",

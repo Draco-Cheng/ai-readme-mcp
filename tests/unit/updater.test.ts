@@ -1,6 +1,7 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert';
-import { ReadmeUpdater } from '../../src/core/updater.js';
+import { ReadmeUpdater, type UpdateOperation } from '../../src/core/updater.js';
+import { updateAIReadme } from '../../src/tools/update.js';
 import { writeFile, mkdir, rm, readFile } from 'fs/promises';
 import { join } from 'path';
 import { existsSync } from 'fs';
@@ -173,6 +174,134 @@ describe('ReadmeUpdater', () => {
         'Should not show a misleading low-similarity match'
       );
     });
+  });
+
+  describe('update() - replace writes content exactly as given', () => {
+    // String.replace reads each of these as a pattern when the new text is a plain string.
+    for (const content of ['- Shown as `NT$` in the cart', '- costs $$5', '- $& stays', "- a shell $' quote"]) {
+      it(content, async () => {
+        // Trailing spaces in the file send the match through the whole-line fallback.
+        for (const beta of ['- beta', '- beta   ']) {
+          await writeFile(TEST_README, `# T\n\n- alpha\n${beta}\n- gamma\n- delta\n`);
+          const result = await updater.update(TEST_README, [
+            { type: 'replace', searchText: '- beta\n- gamma', content },
+          ]);
+          assert.strictEqual(result.success, true, result.error);
+          assert.strictEqual(await readFile(TEST_README, 'utf-8'), `# T\n\n- alpha\n${content}\n- delta\n`);
+        }
+      });
+    }
+
+    it('says so when content is the text it would replace', async () => {
+      const result = await updater.update(TEST_README, [
+        { type: 'replace', searchText: 'Run tests with npm test.', content: 'Run tests with npm test.' },
+      ]);
+      assert.match(result.error ?? '', /Nothing to change/);
+    });
+  });
+
+  describe('update() - replace when searchText occurs more than once', () => {
+    const TWICE = '# T\n\n## A\n- use pnpm workspaces\n\n## B\n- use pnpm\n- last\n';
+
+    it('changes nothing and names each place', async () => {
+      await writeFile(TEST_README, TWICE);
+      const result = await updater.update(TEST_README, [
+        { type: 'append', content: '- more' },
+        { type: 'replace', searchText: '- use pnpm', content: '- use bun' },
+      ]);
+      assert.strictEqual(result.success, false);
+      assert.match(result.error ?? '', /occurs 2 times/);
+      assert.match(result.error ?? '', /line 4: - use pnpm workspaces\n\s*line 7: - use pnpm\n/);
+      assert.strictEqual(await readFile(TEST_README, 'utf-8'), TWICE);
+    });
+
+    it('counts whole lines that differ only in trailing spaces', async () => {
+      const doc = '# T\n\n## A\n- x  \n- y\n\n## B\n- x \n- y\n';
+      await writeFile(TEST_README, doc);
+      const result = await updater.update(TEST_README, [{ type: 'replace', searchText: '- x\n- y', content: '- z' }]);
+      assert.match(result.error ?? '', /occurs 2 times/);
+      assert.strictEqual(await readFile(TEST_README, 'utf-8'), doc);
+    });
+
+    it('takes the one a neighbouring line or the section singles out', async () => {
+      const after = TWICE.replace('- use pnpm\n', '- use bun\n');
+      const operations: UpdateOperation[] = [
+        { type: 'replace', searchText: '- use pnpm\n- last', content: '- use bun\n- last' },
+        { type: 'replace', section: '## B', searchText: '- use pnpm', content: '- use bun' },
+      ];
+      for (const operation of operations) {
+        await writeFile(TEST_README, TWICE);
+        const result = await updater.update(TEST_README, [operation]);
+        assert.strictEqual(result.success, true, result.error);
+        assert.strictEqual(await readFile(TEST_README, 'utf-8'), after);
+      }
+    });
+
+    it('a section does not hide the only match', async () => {
+      await writeFile(TEST_README, TWICE);
+      const result = await updater.update(TEST_README, [
+        { type: 'replace', section: '## A', searchText: '- last', content: '- end' },
+      ]);
+      assert.strictEqual(result.success, true, result.error);
+      assert.strictEqual(await readFile(TEST_README, 'utf-8'), TWICE.replace('- last', '- end'));
+    });
+  });
+
+  describe('update() - line endings', () => {
+    const DOC = '# T\n\n## A\n- one\n- two\n- three\n\n## B\n- b\n';
+    const crlf = (text: string) => text.replace(/\n/g, '\r\n');
+    const operations: Record<string, UpdateOperation> = {
+      append: { type: 'append', content: '- x\n- y' },
+      prepend: { type: 'prepend', content: '- x\n- y' },
+      'insert-after': { type: 'insert-after', section: '## A', content: '- x\n- y' },
+      'insert-before': { type: 'insert-before', section: '## B', content: '- x\n- y' },
+      replace: { type: 'replace', searchText: '- two', content: '- x\n- y' },
+      'replace across a line break, from mid-line': { type: 'replace', searchText: 'one\n- t', content: 'x\n- y' },
+      'replace a section': { type: 'replace', section: '## A', content: '## A\n- x\n- y' },
+      rewrite: { type: 'rewrite', content: '# T\n- x\n- y' },
+    };
+
+    for (const [name, operation] of Object.entries(operations)) {
+      it(`${name}: a CRLF file stays CRLF, an LF file stays LF`, async () => {
+        await writeFile(TEST_README, DOC);
+        const onLf = await updater.update(TEST_README, [operation]);
+        assert.strictEqual(onLf.success, true, onLf.error);
+        const expected = await readFile(TEST_README, 'utf-8');
+
+        // The line endings the caller sends make no difference.
+        const sentAsCrlf = {
+          ...operation,
+          content: crlf(operation.content),
+          searchText: operation.searchText && crlf(operation.searchText),
+        };
+        for (const [start, sent, want] of [
+          [DOC, sentAsCrlf, expected],
+          [crlf(DOC), operation, crlf(expected)],
+          [crlf(DOC), sentAsCrlf, crlf(expected)],
+        ] as const) {
+          await writeFile(TEST_README, start);
+          const result = await updater.update(TEST_README, [sent]);
+          assert.strictEqual(result.success, true, result.error);
+          assert.strictEqual(await readFile(TEST_README, 'utf-8'), want);
+        }
+      });
+    }
+
+    it('a file with mixed endings gets the one most of its lines use', async () => {
+      await writeFile(TEST_README, '# T\r\n\r\n- one\r\n- two\n- three\r\n');
+      await updater.update(TEST_README, [{ type: 'append', content: '- four' }]);
+      assert.strictEqual(await readFile(TEST_README, 'utf-8'), crlf('# T\n\n- one\n- two\n- three\n\n- four\n'));
+    });
+  });
+
+  it('update_ai_readme names the line of a warning', async () => {
+    await writeFile(join(TEST_DIR, 'AI_README.md'), '# T\n\n- keep\n');
+    const result = await updateAIReadme({
+      projectRoot: TEST_DIR,
+      readmePath: 'AI_README.md',
+      operations: [{ type: 'replace', searchText: '- keep', content: '- `a` `b` `c` `d` `e` `f`' }],
+    });
+    assert.match(result.validation?.warnings?.join('\n') ?? '', /exhaustive enumeration.*\(line 3\)/);
   });
 
   describe('update() - replace a whole section', () => {
