@@ -1,6 +1,7 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert';
 import { ReadmeValidator } from '../../src/core/validator.js';
+import { ReadmeCompressor } from '../../src/core/compressor.js';
 import { writeFile, mkdir, rm } from 'fs/promises';
 import { join } from 'path';
 import { existsSync } from 'fs';
@@ -284,6 +285,23 @@ describe('ReadmeValidator', () => {
         'Should mention missing Architecture section'
       );
     });
+  });
+
+  it('validate() reports filler only on lines compress_ai_readme would change', async () => {
+    const fillerWarnings = async () =>
+      (await new ReadmeValidator().validate(TEST_README)).issues.filter((i) => i.rule === 'filler-language');
+    await writeFile(
+      TEST_README,
+      ['# T', '', '- You should pin versions', '- Run `just build`, not just `make`', '```', 'just build', '```', ''].join('\n'),
+      'utf-8'
+    );
+
+    const warnings = await fillerWarnings();
+    assert.strictEqual(warnings.length, 1);
+    assert.match(warnings[0]!.message, /^Found 1 line\(s\).*\n  Line 3: "- You should pin versions" → "- pin versions"$/);
+
+    await new ReadmeCompressor().compress(TEST_README);
+    assert.deepStrictEqual(await fillerWarnings(), []);
   });
 
   describe('validate() - exhaustive enumeration', () => {

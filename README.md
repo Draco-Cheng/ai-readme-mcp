@@ -1239,11 +1239,13 @@ Compress an AI_README.md file using deterministic filler-language removal. No LL
 }
 ```
 
-**What it removes (prose only — code blocks are never touched):**
+**What it removes (prose only):**
 - Filler words: `just`, `really`, `basically`, `actually`, `simply`, `essentially`
 - Verbose phrases: `in order to` → `to`, `utilize` → `use`, `make sure to` → `ensure`
 - Hedging: `you should`, `remember to`, `it might be worth`, `please note that`
 - Fluff connectives: `furthermore`, `additionally`, `in addition`, `moreover`
+
+**What it leaves alone:** code blocks, inline code, quoted text, headings, file paths and URLs. A word that carries the meaning stays too: "not just X" without "just" says "not X".
 
 **Output may contain sentence fragments — this is intentional.** Token-efficient format is valid for AI_README files.
 

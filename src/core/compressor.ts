@@ -2,6 +2,11 @@ import { readFile, writeFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import type { CompressResult, CompressSuggestion } from '../types/index.js';
 import { detectLineEnding, toLf, withLineEnding } from './lineEndings.js';
+import { FENCE } from './rules.js';
+
+/** After a negation or a comparison the word is the point: "not just X" without it says "not X". */
+const unlessNegated = (word: string) =>
+  new RegExp(`(?<!(?:\\b(?:not|never|nor|cannot|than|of)|n['’]t)[\\s*_]+)\\b${word}\\b`, 'gi');
 
 /**
  * Filler pattern: [regex, replacement]
@@ -42,31 +47,47 @@ const FILLER_PATTERNS: Array<[RegExp, string]> = [
   [/\bessentially\b/gi, ''],
   [/\bgenerally speaking\b/gi, ''],
   [/\bin general,? \b/gi, ''],
-  [/\bjust\b/gi, ''],
+  [unlessNegated('just'), ''],
   [/\breally\b/gi, ''],
   [/\bactually\b/gi, ''],
-  [/\bsimply\b/gi, ''],
+  [unlessNegated('simply'), ''],
   [/\bfurthermore,? \b/gi, ''],
   [/\badditionally,? \b/gi, ''],
-  [/\bin addition,? \b/gi, ''],
+  [/\bin addition,? \b(?!to\b)/gi, ''],
   [/\bmoreover,? \b/gi, ''],
-  [/\bhowever,? \b/gi, ''],
-  [/\bsure,? \b/gi, ''],
+  // Openers only: "however long" and "make sure X" need the word
+  [/\bhowever, \b/gi, ''],
+  [/\bsure, \b/gi, ''],
   [/\bcertainly,? \b/gi, ''],
   [/\bof course,? \b/gi, ''],
   [/\bhappy to \b/gi, ''],
 ];
 
-/**
- * Returns true if a line is inside a fenced code block or is indented code.
- * Caller tracks block state externally.
- */
-function isCodeFence(line: string): boolean {
-  return /^```/.test(line.trim());
-}
-
 function isIndentedCode(line: string): boolean {
   return /^    /.test(line); // 4-space indent = code block in some MD flavours
+}
+
+/** Inline code, quoted text, or a word. */
+const SPAN_OR_WORD = /(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|"[^"]*"|“[^“”]*”|[^\s`"“]+/g;
+
+/** A path, URL, file name or hyphenated word: `docs/just/`, `just-in-time`. */
+const COMPOUND_WORD = /[/\\]|\w[-.@:]\w/;
+
+/** The line with everything that must stay as written turned into zeros, same length, so no pattern matches there. */
+function maskVerbatim(line: string): string {
+  return line.replace(SPAN_OR_WORD, (text) =>
+    /^[`"“]/.test(text) || COMPOUND_WORD.test(text) ? text.replace(/[\w\s]/g, '0') : text
+  );
+}
+
+function replaceAt(text: string, matches: RegExpMatchArray[], replacement: string): string {
+  let out = '';
+  let from = 0;
+  for (const match of matches) {
+    out += text.slice(from, match.index) + replacement;
+    from = match.index! + match[0].length;
+  }
+  return out + text.slice(from);
 }
 
 /**
@@ -75,17 +96,23 @@ function isIndentedCode(line: string): boolean {
 export function compressLine(line: string): { compressed: string; patterns: string[] } | null {
   const foundPatterns: string[] = [];
   let result = line;
+  // Patterns are looked up in the masked line and applied to both, which keeps the two aligned.
+  let masked = maskVerbatim(line);
+  const apply = (pattern: RegExp, replacement: string): RegExpMatchArray[] => {
+    const matches = [...masked.matchAll(pattern)];
+    result = replaceAt(result, matches, replacement);
+    masked = replaceAt(masked, matches, replacement);
+    return matches;
+  };
 
   for (const [pattern, replacement] of FILLER_PATTERNS) {
-    const match = result.match(pattern);
-    if (match) {
-      foundPatterns.push(match[0]);
-      result = result.replace(pattern, replacement);
-    }
+    const [match] = apply(pattern, replacement);
+    if (match) foundPatterns.push(match[0]);
   }
 
   // Clean up multiple spaces left by removals
-  result = result.replace(/  +/g, ' ').trim();
+  apply(/  +/g, ' ');
+  result = result.trim();
 
   // Restore original indentation (leading whitespace)
   const leadingWhitespace = line.match(/^(\s*)/)?.[1] ?? '';
@@ -96,6 +123,33 @@ export function compressLine(line: string): { compressed: string; patterns: stri
   if (foundPatterns.length === 0 || result === line) return null;
 
   return { compressed: result, patterns: foundPatterns };
+}
+
+/**
+ * Compress the prose lines of a README. Code blocks, indented code and headings
+ * pass through. validate reports the same `changes` as filler language.
+ */
+export function compressLines(lines: string[]): { lines: string[]; changes: CompressSuggestion[] } {
+  const changes: CompressSuggestion[] = [];
+  let inFence = false;
+  const compressed = lines.map((line, i) => {
+    if (FENCE.test(line)) {
+      inFence = !inFence;
+      return line;
+    }
+    if (inFence || isIndentedCode(line) || /^\s*#{1,6}\s/.test(line)) return line;
+
+    const result = compressLine(line);
+    if (!result) return line;
+    changes.push({
+      line: i + 1,
+      original: line.trim(),
+      compressed: result.compressed.trim(),
+      patterns: result.patterns,
+    });
+    return result.compressed;
+  });
+  return { lines: compressed, changes };
 }
 
 /**
@@ -110,8 +164,8 @@ function estimateTokens(content: string): number {
  * ReadmeCompressor - Deterministic compression of AI_README.md prose sections.
  *
  * Rules:
- * - Code blocks (``` fenced) are NEVER modified.
- * - Inline code (`...`) is NEVER modified.
+ * - Code blocks (fenced or indented) are NEVER modified.
+ * - Inline code, quoted text, paths and URLs are NEVER modified.
  * - Headings are passed through unchanged.
  * - Only prose lines are compressed using FILLER_PATTERNS.
  */
@@ -129,50 +183,8 @@ export class ReadmeCompressor {
     }
 
     const originalContent = await readFile(readmePath, 'utf-8');
-    const lines = toLf(originalContent).split('\n');
-
-    const compressedLines: string[] = [];
-    const changes: CompressSuggestion[] = [];
-    let inCodeBlock = false;
-
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-
-      // Track fenced code block boundaries
-      if (isCodeFence(line ?? '')) {
-        inCodeBlock = !inCodeBlock;
-        compressedLines.push(line ?? '');
-        continue;
-      }
-
-      // Inside code block or indented code — pass through unchanged
-      if (inCodeBlock || isIndentedCode(line ?? '')) {
-        compressedLines.push(line ?? '');
-        continue;
-      }
-
-      // Skip headings
-      if ((line ?? '').trim().match(/^#{1,6}\s/)) {
-        compressedLines.push(line ?? '');
-        continue;
-      }
-
-      // Compress prose line
-      const result = compressLine(line ?? '');
-      if (result) {
-        compressedLines.push(result.compressed);
-        changes.push({
-          line: i + 1,
-          original: (line ?? '').trim(),
-          compressed: result.compressed.trim(),
-          patterns: result.patterns,
-        });
-      } else {
-        compressedLines.push(line ?? '');
-      }
-    }
-
-    const compressedContent = withLineEnding(compressedLines.join('\n'), detectLineEnding(originalContent));
+    const { lines, changes } = compressLines(toLf(originalContent).split('\n'));
+    const compressedContent = withLineEnding(lines.join('\n'), detectLineEnding(originalContent));
     const tokensBefore = estimateTokens(originalContent);
     const tokensAfter = estimateTokens(compressedContent);
     const reductionPercent =
