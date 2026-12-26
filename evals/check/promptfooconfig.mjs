@@ -5,7 +5,7 @@
 import { buildServer, exportPlugin, refs } from '../harness.mjs';
 import { cases } from './cases.mjs';
 import { findRule, gradeOthers, gradeQuiet, gradeReported } from './grade.mjs';
-import { canUseTool } from './permissions.mjs';
+import { beforeTool, gitEnv } from './permissions.mjs';
 import { buildProject } from './project.mjs';
 
 // The name an installed plugin gives it: the skill pre-approves its tools by this name.
@@ -54,7 +54,8 @@ export default {
       plugins: [{ type: 'local', path: exportPlugin(sha) }],
       tools: ['Read', 'Glob', 'Grep', 'Bash', 'Skill'],
       custom_allowed_tools: [],
-      can_use_tool: canUseTool,
+      hooks: { PreToolUse: [{ hooks: [beforeTool] }] },
+      env: gitEnv,
       persist_session: false,
       max_budget_usd: 1,
       mcp: { servers: [{ name: server, command: process.execPath, args: [buildServer(sha)] }] },

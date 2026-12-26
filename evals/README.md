@@ -56,7 +56,9 @@ Below the scores a run lists what was not plain ok:
 - `never listed`: `get_rules_for_diff` did not give Claude the rule. A gap in the tool.
 - `listed, not reported`: Claude had the rule and passed over it. A gap in the skill.
 - `ok, though never listed`: Claude came across the rule by itself. Do not count on that in a large project.
-- `REFUSED`: the eval refused a command, which changes what Claude looks at. If it only reads, allow it in `check/permissions.mjs`.
+- `REFUSED`: the eval refused a command, which changes what Claude looks at. If it only reads, allow it in `check/permissions.mjs`, with only the options it needs.
+
+The run has no sandbox: `check/permissions.mjs` decides about every tool call, and git gets no network and none of your own settings. Commands still run as you, and Claude can read any file you can. The sandbox of the Agent SDK did not start on native Windows ("feature gate off", SDK 0.3.357).
 
 Read the report behind a false alarm before you trust the score. Sometimes the report is right and the branch has a mistake nobody planned: then fix the branch.
 

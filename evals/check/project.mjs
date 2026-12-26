@@ -44,7 +44,7 @@ export function buildProject(name, patch = read(`${name}.patch`)) {
       },
     });
   git(['init', '-q', '-b', 'main']);
-  // The run itself does read your global settings; the repository's own win.
+  // For edit.mjs, where you do use your own git settings; the repository's own win.
   git(['config', 'core.autocrlf', 'false']);
   git(['add', '-A']);
   git(['commit', '-q', '-m', 'Ferry bookings']);

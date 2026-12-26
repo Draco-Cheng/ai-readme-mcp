@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { cases } from '../../evals/check/cases.mjs';
 import { findRule, gradeOthers, gradeQuiet, gradeReported } from '../../evals/check/grade.mjs';
-import { onlyLooks } from '../../evals/check/permissions.mjs';
+import { beforeTool, onlyLooks } from '../../evals/check/permissions.mjs';
 import { buildProject } from '../../evals/check/project.mjs';
 
 // An eval run costs money. What can go wrong without Claude is caught here.
@@ -79,6 +79,12 @@ describe('check evals', () => {
       'for f in api/{pay,refund}.ts; do [ -f "$f" ] && { echo "$f"; sed -n \'1,40p\' "$f"; }; done',
       '(cd api && ls) 2>/dev/null || true',
       'echo "fetch=$?"; git rev-parse @{u}; grep -nE "a$|b$" x; sed -n \'9,$p\' x; sed -n "9,\\$p" x',
+      'git fetch -q origin; git rev-parse --abbrev-ref origin/HEAD; git branch -a; git log --oneline -5',
+      'git diff $(git merge-base origin/main HEAD 2>/dev/null || git merge-base main HEAD) --stat',
+      "git diff -U0 HEAD -- 'apps/*.ts' | grep '^+' | head -80",
+      "cat $(git ls-files '*AI_README.md' | grep -E 'notify|jobs')",
+      'cd "$(git rev-parse --show-toplevel)" && git status --short',
+      "git show HEAD:a.ts; git grep -n -A4 'x' -- a b; ls -R . | tail -n 5",
     ];
     // Never run, only read: what could slip through, one trick per line.
     const changes = [
@@ -136,8 +142,123 @@ describe('check evals', () => {
       "p='1e npm test'; sed -n \"$\\\np\" a",
       'for x do npm test; done',
       'echo a \\\r\nnpm test',
+      'git diff $(echo --output=a)',
+      'git diff {--output=a,}',
+      'git diff $nope--output=a',
+      "echo a # \r'\nnpm test #'",
+      'git cat-file --filters HEAD:a',
+      "git diff $(git rev-parse 'x --output=a')",
+      'git diff --outp=a',
+      'git diff --output a',
+      'git fetch --upload-pack=x origin',
+      'git fetch --upload-p=x origin',
+      "git fetch -q --upload-pack 'npm test' origin",
+      'git ls-remote --upload-pack=x origin',
+      'git diff --ext-diff',
+      'git log -p --ext-d',
+      'git show --textconv HEAD:a',
+      'git show --textc HEAD:a',
+      'git grep -Ox a',
+      'git grep --open-files-in-pager=x a',
+      'git grep --open=x a',
+      'git grep -nO a',
+      'git -p log',
+      'git --paginate log',
+      'git --exec-path=. log',
+      'git -c diff.external=x diff',
+      'git --config-env=a=b log',
+      'rg --pre x a',
+      'rg a',
+      'sort -o a b',
+      'sort --compress-program=x a',
+      'sort a',
+      'tree -o a',
+      `awk 'BEGIN{system("x")}'`,
+      `awk '{print > "a"}' b`,
+      `awk '"x" | getline' a`,
+      'awk 1 a',
+      "sed -n 'w a' b",
+      "sed -n '1w a' b",
+      "sed -n '1,2p;w a' b",
+      "sed -n '/x/p' b",
+      'sed 1p a',
+      'sed -n 1p --in-place a',
+      'sed -n -i 1p a',
+      'sed -n -f a b',
+      'sed --expression=1e a',
+      'cat a | tee b',
+      'cat a >> b',
+      'cat a &> b',
+      'cat a >| b',
+      'cat <a',
+      'cat <(npm test)',
+      'find . -delete',
+      'git show --output-directory=a',
+      'git show-ref',
+      'git diff --no-index --output=a b c',
+      'git diff -- --output=a',
+      'git diff "$(cat a)"',
+      'git diff $(git log --format=--output=a)',
+      'git diff $(git ls-files | grep -e --output)',
+      'git diff $(git show HEAD:a)',
+      'x=$(echo --output=a); git diff $x',
+      "x='a --output=a'; git diff $x",
+      "x=' '; git diff b$x--output=a",
+      'x=--output; git diff $x=a',
+      'git diff -$x',
+      "git diff $'--output=a'",
+      'git diff "-""-output=a"',
+      'git diff \\--output=a',
+      'eval npm test',
+      'exec npm test',
+      'command npm test',
+      'env npm test',
+      'time npm test',
+      "bash -c 'npm test'",
+      '. ./a',
+      'GIT_EXTERNAL_DIFF=x git diff',
+      'GIT_PAGER=x git log',
+      'x=1 GIT_SSH=y git fetch',
+      'git diff $(git diff --name-only)',
+      'for x in $(echo --output=a); do git diff $x; done',
+      'for x in a; do npm test; done',
+      "git diff\t--output=a",
+      "git diff \\\n--output=a",
+      "git\u00a0push",
+      'echo a >b',
+      'echo a 2>b',
+      'git archive HEAD -o a',
+      'git format-patch HEAD',
+      'git bundle create a HEAD',
+      'tail -f a',
+      'git blame --contents=a b',
+      'git rev-parse --git-path a; npm test',
+      'echo ${x:=$(npm test)}',
+      'echo ${x:-a}',
+      '[ -f a -o -f b ]',
+      '[[ -f a ]]',
+      'true; npm test',
+      '! npm test',
+      '{ npm test; }',
+      '(npm test)',
+      'git diff $(grep -o -e --output=a b)',
+      'git diff $(grep -E x b)',
+      "x='a[$(npm test)]'; echo \"$\\\r\n[x]\"",
+      "x='a[$(npm test)]'; echo \"$\\\n[x]\"",
     ];
     assert.deepStrictEqual(looks.filter((command) => !onlyLooks(command)), []);
     assert.deepStrictEqual(changes.filter(onlyLooks), []);
+  });
+
+  it('answers for every tool, before the rules of the skill can', async () => {
+    const answer = async (tool_name: string, tool_input: any = {}) =>
+      (await beforeTool({ tool_name, tool_input })).hookSpecificOutput.permissionDecision;
+    assert.strictEqual(await answer('Bash', { command: 'git diff HEAD' }), 'allow');
+    assert.strictEqual(await answer('Read'), 'allow');
+    assert.strictEqual(await answer('mcp__x__get_rules_for_diff'), 'allow');
+    assert.strictEqual(await answer('Bash', { command: 'git diff --output=a HEAD' }), 'deny');
+    assert.strictEqual(await answer('Bash'), 'deny');
+    assert.strictEqual(await answer('Write'), 'deny');
+    assert.strictEqual(await answer('mcp__x__update_ai_readme'), 'deny');
   });
 });
