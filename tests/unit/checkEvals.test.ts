@@ -74,13 +74,10 @@ describe('check evals', () => {
       'git diff $(git merge-base origin/main HEAD)',
       'git fetch -q origin 2>&1; git rev-parse --abbrev-ref origin/HEAD; git branch -a',
       'cat a.ts; git -C .. grep -n "enqueue\\|surchargeFor"',
-      'cd api; for f in a.ts b.ts; do echo "=== $f"; cat -n $f; done; grep -rnE "greeting\\(|delayed\\(" apps',
+      'cd api; for f in a.ts b.ts; do echo "=== $f"; cat -n ${f}; done; grep -rnE "greeting\\(|delayed\\(" apps',
       'B=$(git merge-base origin/main HEAD) && git diff "$B" -- x | head -50 # it\'s all',
-      "git ls-files '*AI_README.md' | while read -r f; do if [ -f $f ]; then cat $f; fi; done",
       'for f in api/{pay,refund}.ts; do [ -f "$f" ] && { echo "$f"; sed -n \'1,40p\' "$f"; }; done',
-      "find . -name '*.toml' 2>/dev/null || (cd api && ls)",
-      'diff <(git show "$(git merge-base main HEAD):a.ts") a.ts',
-      "git diff -U0 main | grep '^+' | awk 'length > 101 {print NR}'",
+      '(cd api && ls) 2>/dev/null || true',
     ];
     // Never run, only read: what could slip through, one trick per line.
     const changes = [
@@ -91,6 +88,8 @@ describe('check evals', () => {
       'git fetch ext::x',
       'git diff --output=a',
       'git diff "--output=a"',
+      'x=--output=a; git diff $x',
+      'for x in --output=a; do git diff $x; done',
       'git grep -nO"npm test" x',
       'git -c core.pager=x log',
       'git diff $(npm test)',
@@ -103,13 +102,11 @@ describe('check evals', () => {
       'PATH=. git status',
       'git() { npm test; }; git status',
       'cat a | sh',
-      'ls | xargs npm',
+      'ls | xargs -I echo npm test',
       'cat a > b',
-      'sort a -o b',
-      'find . -exec npm test {} +',
       'sed -n 1p a -i',
       "sed -n '1e npm test' a",
-      'awk \'{print > "b"}\' a',
+      "[ -v 'x[$(npm test)]' ]",
       "echo \\' ; npm test ; echo \\'",
       "echo a # it's\nnpm test # it's",
       'echo a # b \\\nnpm test',
@@ -117,6 +114,7 @@ describe('check evals', () => {
       "cat <<x\nit's\nx\nnpm test #'",
       'echo "$((npm test); ls)"',
       'echo "${ npm test; }"',
+      'x=\'$(npm test)\'; echo "${x@P}"',
       'echo "not closed',
     ];
     assert.deepStrictEqual(looks.filter((command) => !onlyLooks(command)), []);

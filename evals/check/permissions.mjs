@@ -2,7 +2,9 @@
  * Stands in for the person at the keyboard: looking is fine, nothing else. It has to answer, because
  * after one refused command Claude gives up on git and judges without the diff.
  *
- * It prevents accidents, it is no sandbox. An eval runs the code of a ref: only use refs you trust.
+ * It knows the commands Claude used in the first 74 runs. The summary of a run lists what was refused.
+ * It prevents accidents, it is no sandbox: a value that only exists when the command runs, such as an
+ * option inside a variable, is not followed. An eval runs the code of a ref, so only use refs you trust.
  */
 const TOOLS = /^(Read|Glob|Grep|Skill)$|__(get|validate|discover)_/;
 
@@ -19,17 +21,18 @@ export function onlyLooks(bash) {
   }
 }
 
-const PLAIN = 'cd pwd echo cat nl head tail grep ls stat wc cut tr basename dirname diff test [ [[ true done fi }'.split(' ');
-const KEYWORDS = ['if', 'elif', 'while', 'until', 'then', 'else', 'do', '!', '{'];
+const PLAIN = 'cd pwd echo cat head tail grep ls wc diff true done fi }'.split(' ');
+const KEYWORDS = ['if', 'elif', 'then', 'else', 'do', '!', '{'];
 const NAME = /^(?:[a-z]\w*|[A-Z]|BASE)$/; // Not PATH and the like.
 const GIT_READS = 'diff log show status merge-base rev-parse rev-list ls-files ls-tree grep blame cat-file'.split(' ');
 const GIT_FORMS = {
   fetch: ['-q', '--quiet', 'origin', 'main'],
   branch: ['-a', '-r', '-v', '-vv', '--all', '--list', '--show-current'],
-  remote: ['-v', 'show', 'get-url', 'origin'],
+  remote: ['-v'],
   'symbolic-ref': ['-q', '--short', 'refs/remotes/origin/HEAD'],
 };
 const none = (args, pattern) => !args.some((arg) => pattern.test(arg));
+const OPTION = /(?:^|\s)-/;
 
 /** Commands that can also write or start a program, each with a test for the arguments that do not. */
 const CAREFUL = {
@@ -39,27 +42,22 @@ const CAREFUL = {
     if (GIT_READS.includes(name)) return none(args, /^-\w*O|^--(?:o[up]|ext|textc)/);
     return Object.hasOwn(GIT_FORMS, name) && args.every((arg) => GIT_FORMS[name].includes(arg));
   },
-  sed: ([flag, script, ...files]) => flag === '-n' && /^[\d,$;p ]+$/.test(script) && none(files, /^-/),
-  awk: (args) => none(args, /system|getline|[|@]|print[^}]*>|^-(?![Fv])/),
-  find: (args) => none(args, /^-(?:exec|ok|delete|fprint|fls)/),
-  sort: (args) => none(args, /^-\w*o|^--(?:o|c)/),
-  uniq: (args) => args.every((arg) => arg.startsWith('-')),
-  printf: ([format]) => !format?.startsWith('-'),
-  xargs: (args) => looks(args.slice(args.findIndex((arg) => !arg.startsWith('-')))),
-  for: ([name]) => NAME.test(name),
-  read: (args) => args.every((arg) => arg.startsWith('-') || NAME.test(arg)),
+  sed: ([flag, script, ...files]) => flag === '-n' && /^[\d,$;p ]+$/.test(script) && none(files, OPTION),
+  for: ([name, , ...values]) => NAME.test(name) && none(values, OPTION),
+  '[': ([test, , end, ...more]) => /^-[defs]$/.test(test) && end === ']' && !more.length,
 };
 
 function looks([first, ...rest]) {
   if (first === undefined) return true;
-  const [, variable] = first.match(/^(\w+)\+?=/) ?? [];
-  if (KEYWORDS.includes(first) || NAME.test(variable ?? '')) return looks(rest);
+  const [, variable, value] = first.match(/^(\w+)=([^]*)$/) ?? [];
+  if (variable) return NAME.test(variable) && !OPTION.test(value) && looks(rest);
+  if (KEYWORDS.includes(first)) return looks(rest);
   return PLAIN.includes(first) || (Object.hasOwn(CAREFUL, first) && CAREFUL[first](rest));
 }
 
 /**
  * The words of every simple command in it, also of those inside $( ).
- * Throws on what it cannot read: files written, here-documents, functions, backticks.
+ * Throws on what it cannot read: files written, here-documents, functions, backticks, ${x@P}.
  */
 function commandsIn(bash) {
   const commands = [];
@@ -92,7 +90,7 @@ function commandsIn(bash) {
         return endCommand();
       }
       if (next(/\\\r?\n/y)) continue;
-      if (next(/\$(?:\(\(|\{[\s|])/y)) fail(); // Can hold commands too.
+      if (next(/\$(?:\(\(|\{(?!\w+\}))/y)) fail(); // Can hold commands too.
       if (next(/\$\(/y)) {
         read(')');
         add('$()');
@@ -107,10 +105,6 @@ function commandsIn(bash) {
       else if (word === undefined && next(/#.*|\d(?=>)/y)) continue;
       else if (close && next(/\)/y)) return endCommand();
       else if (word === undefined && words.every((w) => KEYWORDS.includes(w)) && next(/\(/y)) read(')');
-      else if (next(/<\(/y)) {
-        read(')');
-        add('<()');
-      } else if (next(/<(?![<(])/y)) endWord();
       else if (next(/>(?:&[12]|\s*\/dev\/null)(?=[\s;&|)]|$)/y)) endWord();
       else add(next(/'[^']*'/y)?.slice(1, -1) ?? next(/\\[^]/y)?.[1] ?? next(/\$(?!['"(])|[^\s'"`$<>()\\]/y) ?? fail());
     }
