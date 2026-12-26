@@ -1,0 +1,115 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 2a6e817..220ca14 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,6 +1,7 @@
+ # Changelog
+ 
+ ## Unreleased
++- Desk: cancelling a paid booking books the refund by itself
+ - Desk: a cancelled booking can be found by its number plate
+ 
+ ## 2026-11
+diff --git a/db/migrations/0057_payment_refund.down.sql b/db/migrations/0057_payment_refund.down.sql
+new file mode 100644
+index 0000000..3ccd5c2
+--- /dev/null
++++ b/db/migrations/0057_payment_refund.down.sql
+@@ -0,0 +1 @@
++alter table payments drop column refund_id;
+diff --git a/db/migrations/0057_payment_refund.sql b/db/migrations/0057_payment_refund.sql
+new file mode 100644
+index 0000000..4bd4669
+--- /dev/null
++++ b/db/migrations/0057_payment_refund.sql
+@@ -0,0 +1 @@
++alter table payments add column refund_id uuid;
+diff --git a/services/api/domain/payments/gift-card.ts b/services/api/domain/payments/gift-card.ts
+index 699ba1d..3b8e564 100644
+--- a/services/api/domain/payments/gift-card.ts
++++ b/services/api/domain/payments/gift-card.ts
+@@ -21,6 +21,7 @@ export async function payWithGiftCard(booking: Booking, card: string, db: Db): P
+     bookingId: booking.id,
+     method: 'gift_card',
+     amount: booking.fareTotal,
++    refundId: null,
+     createdAt: now(),
+   });
+ }
+diff --git a/services/api/domain/payments/refund.ts b/services/api/domain/payments/refund.ts
+new file mode 100644
+index 0000000..7455338
+--- /dev/null
++++ b/services/api/domain/payments/refund.ts
+@@ -0,0 +1,24 @@
++import { randomUUID } from 'node:crypto';
++import { now } from '../../clock';
++import type { Db } from '../../db';
++import type { Booking } from '../../models/booking';
++
++/** Books back what was paid for a booking the caller has locked. A clerk hands out the money. */
++export async function refundPayments(booking: Booking, db: Db): Promise<void> {
++  const rows = await db.payments.find({ bookingId: booking.id }, { lock: true });
++  for (const paid of rows) {
++    if (paid.amount <= 0 || paid.refundId) continue;
++    const refund = await db.payments.insert({
++      id: randomUUID(),
++      bookingId: booking.id,
++      method: paid.method,
++      amount: -paid.amount,
++      refundId: null,
++      createdAt: now(),
++    });
++    paid.refundId = refund.id;
++    await db.payments.save(paid);
++    booking.paymentState = 'refunded';
++  }
++  await db.bookings.save(booking);
++}
+diff --git a/services/api/models/AI_README.md b/services/api/models/AI_README.md
+index 5dabae3..4219a1c 100644
+--- a/services/api/models/AI_README.md
++++ b/services/api/models/AI_README.md
+@@ -6,3 +6,4 @@
+ - `Booking.code` is unique per year, not forever
+ - New states are text with a check constraint, no Postgres enums
+ - `Passenger.birthYear`, not a birth date: we may not keep more
++- `Payment.refundId` is set on the paid row by its refund: a row that has one is never refunded again
+diff --git a/services/api/models/payment.ts b/services/api/models/payment.ts
+index 9f9e4f7..f8bcf22 100644
+--- a/services/api/models/payment.ts
++++ b/services/api/models/payment.ts
+@@ -3,5 +3,7 @@ export interface Payment {
+   bookingId: string;
+   method: 'card' | 'gift_card';
+   amount: number;
++  /** The row that gave this money back. */
++  refundId: string | null;
+   createdAt: string;
+ }
+diff --git a/services/api/routes/bookings.ts b/services/api/routes/bookings.ts
+index b9ac086..8986318 100644
+--- a/services/api/routes/bookings.ts
++++ b/services/api/routes/bookings.ts
+@@ -6,6 +6,7 @@ import { requireClerk } from '../auth';
+ import { tx } from '../db';
+ import { createBooking } from '../domain/booking/create-booking';
+ import { transition } from '../domain/booking/transition';
++import { refundPayments } from '../domain/payments/refund';
+ import { sumFare } from '../domain/pricing/fare';
+ import { enqueue } from '../queue';
+ import { toView } from './views';
+@@ -49,9 +50,11 @@ export function bookingRoutes(app: FastifyInstance): void {
+     const { id } = request.params as { id: string };
+     const booking = await tx(async (db) => {
+       const found = await db.bookings.get(id, { lock: true });
+-      const old = found.status;
++      const state = () => ({ status: found.status, paymentState: found.paymentState });
++      const old = state();
+       await transition(found, 'cancelled', db);
+-      await audit(clerk, 'cancel', { subject: found.code, old, new: found.status }, db);
++      await refundPayments(found, db);
++      await audit(clerk, 'cancel', { subject: found.code, old, new: state() }, db);
+       return found;
+     });
+     await enqueue('booking-cancelled', { bookingId: booking.id });

@@ -6,7 +6,13 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert';
 import { mkdir, readFile, rm, writeFile } from 'fs/promises';
 import { dirname, join, sep } from 'path';
-import { findCrossReferences, findMisplacedSections, measureContexts } from '../../src/core/placement.js';
+import {
+  fieldsSetIn,
+  findCrossReferences,
+  findMisplacedSections,
+  measureContexts,
+  renderCrossReferences,
+} from '../../src/core/placement.js';
 import { collectDiffRules, formatDiffRules } from '../../src/core/diffRules.js';
 import { findDuplicateRules } from '../../src/core/overlap.js';
 import { DEFAULT_EXCLUDE_PATTERNS } from '../../src/core/scanner.js';
@@ -95,6 +101,49 @@ describe('findCrossReferences', () => {
   it('ignores paths in code blocks', () => {
     assert.deepStrictEqual(cited('packages/types/src/example.ts'), []);
   });
+
+  describe('with the fields a file sets', () => {
+    const RULE = '- `Order.total` never changes after payment; corrections go to `Order.adjustments[]`';
+    const about = (source: string, rule = RULE, path = 'api/models/AI_README.md', file = 'web/pay.ts') =>
+      findCrossReferences([file], [{ path, content: `# m\n\n## Rules\n${rule}` }], ROOT, new Map([[file, fieldsSetIn(source)]]));
+
+    it('brings a rule about a field to the file that sets it', () => {
+      const [found, ...rest] = about('order.total = sum(order);\norder.status = "paid";');
+      assert.deepStrictEqual(rest, []);
+      assert.deepStrictEqual([found?.line, found?.names, found?.fields], [4, ['web/pay.ts'], ['Order.total']]);
+      assert.match(
+        renderCrossReferences([found!], { names: true }),
+        /#### api\/models\/AI_README\.md › Rules \(names `Order\.total`, set in `web\/pay\.ts`\)\n\[L4\] - `Order\.total` never/
+      );
+    });
+
+    it('whatever the object is called, as long as its name ends in the type', () => {
+      for (const line of ['newOrder.total += 5', 'self.old_order.total = x', 'order!.total ??= 0', '$order->total = 1;', 'Order.total\n  = 1'])
+        assert.strictEqual(about(line).length, 1, line);
+      for (const line of ['reorder.total = 1', 'invoice.total = 1', 'order.totals = 1', 'order.items.total = 1'])
+        assert.deepStrictEqual(about(line), [], line);
+    });
+
+    it('not when the file only reads the field', () => {
+      for (const line of ['if (order.total === 0)', 'order.total == 0', 'order.total >= 1', 'x = order.total', '(order.total => 1)', 'order.total != 1'])
+        assert.deepStrictEqual(about(line), [], line);
+    });
+
+    it('not for a method, a code block or plain text', () => {
+      for (const rule of ['- `Order.total()` is slow', '- Example:\n  ```\n  `Order.total`\n  ```', '- Order.total is a number'])
+        assert.deepStrictEqual(about('order.total = 1', rule), [], rule);
+    });
+
+    it('not from a vendored package, and not where the README loads anyway', () => {
+      assert.deepStrictEqual(about('order.total = 1', RULE, 'vendor/kit/AI_README.md'), []);
+      assert.deepStrictEqual(about('order.total = 1', RULE, 'web/AI_README.md'), []);
+    });
+
+    it('a rule that names the file too is listed once, for the file', () => {
+      const [found, ...rest] = about('order.total = 1', '- `Order.total` is set in `web/pay.ts` only');
+      assert.deepStrictEqual([rest, found?.names, found?.fields], [[], ['web/pay.ts'], undefined]);
+    });
+  });
 });
 
 describe('findMisplacedSections', () => {
@@ -150,8 +199,11 @@ describe('a README written to hang the checks', () => {
     for (const line of lines) {
       const all = [{ path: 'AI_README.md', content: '# T\n\n## R\n- rule' }, { path: 'sub/AI_README.md', content: `# S\n\n## R\n${line}` }];
       findDuplicateRules(all);
-      findCrossReferences(['web/src/config.ts'], all, ROOT);
+      findCrossReferences(['web/src/config.ts'], all, ROOT, new Map([['web/src/config.ts', new Set(['a.b'])]]));
       findMisplacedSections(all, ROOT);
+    }
+    for (const source of ['a'.repeat(size), 'a.'.repeat(size / 2), `a.${'b'.repeat(size)}`, `a.b${' '.repeat(size)}`, 'a.b '.repeat(size / 4)]) {
+      assert.strictEqual(fieldsSetIn(source).size, 0);
     }
     // Milliseconds when linear, 20 seconds and more when not.
     assert.ok(Date.now() - start < 3000, `${Date.now() - start} ms`);

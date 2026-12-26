@@ -178,7 +178,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
           "WHAT IT RETURNS (deterministic, no LLM call):",
           "- Every AI_README covering at least one changed file, ONCE, split into rules: one top-level bullet = one rule, cited as <README path>:<line>, grouped by section.",
           "- Which changed files each README covers.",
-          "- Rules in other READMEs that name a changed file: the other side of a cross-directory rule.",
+          "- Rules in other READMEs that name a changed file (the other side of a cross-directory rule) or a field it sets, such as `Order.total`.",
           "- Root instruction files (CLAUDE.md, AGENTS.md, ...) to read as well; they are listed, not parsed.",
           "- Stale references: paths those files name that no longer exist.",
           "",

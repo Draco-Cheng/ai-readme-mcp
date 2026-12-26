@@ -1,6 +1,6 @@
 ---
 name: check
-description: Check a diff against the project's own recorded rules (AI_README files plus root instruction files such as CLAUDE.md / AGENTS.md) and report where it breaks one. Use only when the user asks to check or review a change against the project's rules, such as "readme check", "check against AI_README", "did I break a project rule". Do not run it on your own before a push or commit. Not a general code review -- bugs, security and style belong to a general reviewer.
+description: Check a diff against the project's own recorded rules (AI_README files plus root instruction files such as CLAUDE.md / AGENTS.md) and report where it breaks one or leaves one outdated. Use only when the user asks to check or review a change against the project's rules, such as "readme check", "check against AI_README", "did I break a project rule". Do not run it on your own before a push or commit. Not a general code review -- bugs, security and style belong to a general reviewer.
 argument-hint: "[branch (default) | staged | <ref>..<ref> | #<pr>]"
 user-invocable: true
 allowed-tools: mcp__plugin_ai-readme_ai-readme-manager__get_rules_for_diff mcp__plugin_ai-readme_ai-readme-manager__validate_ai_readmes Bash(git diff:*) Bash(git fetch:*) Bash(git merge-base:*) Bash(git rev-parse:*) Bash(gh pr diff:*) Read Grep Glob
@@ -26,9 +26,12 @@ general code or security review if the diff looks like it needs one.
 | Argument | Changed files | Diff to read |
 |---|---|---|
 | none or `branch` | `get_rules_for_diff` with `base: "origin/main"` (or the repo's default branch) | `git diff $(git merge-base <base> HEAD)` |
-| `staged` | `git diff --cached --name-only`, passed as `files` | `git diff --cached` |
-| `<a>..<b>` | `git diff --name-only <a>..<b>`, passed as `files` | `git diff <a>..<b>` |
-| `#<n>` | `gh pr diff <n> --name-only`, passed as `files` | `gh pr diff <n>` |
+| `staged` | `git diff --cached --name-only --no-renames`, passed as `files` | `git diff --cached` |
+| `<a>..<b>` | `git diff --name-only --no-renames <a>..<b>`, passed as `files` | `git diff <a>..<b>` |
+| `#<n>` | `gh pr diff <n> --name-only`, plus the old path of each moved file (`rename from` in the diff), passed as `files` | `gh pr diff <n>` |
+
+A moved file counts at both paths: rules in the directory it left may still
+name it.
 
 For the branch target, run `git fetch -q origin` first, or the merge base is
 stale. Find the default branch with `git rev-parse --abbrev-ref origin/HEAD`
@@ -42,9 +45,11 @@ only for files that a rule applies to.
 Call `get_rules_for_diff` once. It returns:
 - every AI_README covering a changed file, each ONCE, split into rules
   cited as `<README path>:<line>` and grouped by section;
-- rules in other READMEs that name a changed file, under "Rules elsewhere".
-  Each ties that file to another directory, so open the other side: this is
-  where most *counterpart missing* findings come from;
+- rules in other READMEs, under "Rules elsewhere". One that names a changed
+  file ties it to another directory, so open the other side: this is where
+  most *counterpart missing* findings come from. One that names a field a
+  changed file sets (`Order.total`) was written beside the model: check that
+  it still holds;
 - the root instruction files (CLAUDE.md, AGENTS.md, ...), listed but not
   parsed. Read them: their project rules count too;
 - stale references: paths those files name that no longer exist;
@@ -76,10 +81,21 @@ For a rule that applies, read the relevant hunks and classify it:
   sync with Y", "a change to X also needs Y"), the diff changes one side,
   and the other side is not in the diff. Open the other side and check it
   before reporting. If it is already consistent, it is not a finding.
-- **stale rule**: the rule names a file, symbol or flag that the diff
-  removes or renames, or the tool listed it under stale references. The
-  README needs an update, not the code.
+- **stale rule**: the README needs an update, not the code. The rule names a
+  file, symbol or flag that the diff removes or renames, the tool listed it
+  under stale references, or the diff reverses what it says.
 - **ok**: the rule applies and the diff follows it. Count it, do not list it.
+
+Then turn the question around: once this diff is merged, which rule is no
+longer true? A branch that reverses a decision on purpose looks clean, because
+its code follows the new rule, while an older one still tells the next reader
+the opposite. Compare every rule the diff adds or edits, and every behavior it
+changes, with the older rules on the same subject. An older rule that no
+longer holds the way most readers would take it is not ok:
+
+- The diff records the new decision (it adds or edits a rule): **stale rule**.
+  Quote both rules.
+- It does not: **violation**.
 
 Rules for judging:
 
@@ -114,7 +130,7 @@ Unclear rules
 - web/AI_README.md:30: "<rule>" -- <why it could not be judged>
 
 Stale rules
-- ...
+- api/AI_README.md:8: "<rule>" -- <what is gone, or what the diff makes untrue>
 ```
 
 - Order findings: violation, then counterpart missing.

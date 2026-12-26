@@ -1,12 +1,14 @@
 /**
  * What directory inheritance gets wrong, and what it costs.
  *
- * A file loads the AI_READMEs in its own directory and above. That leaves two
+ * A file loads the AI_READMEs in its own directory and above. That leaves three
  * gaps this module covers:
  *   - A rule that ties two directories together is recorded on one side only, and
  *     the other side never loads it. Writing it on both sides is worse: the copies
  *     drift apart. So it is recorded once, naming the other side's path, and
  *     findCrossReferences brings it to whoever edits that path.
+ *   - A rule about a field ("`Booking.total` never changes after payment") stands
+ *     beside the model, while the code that sets the field can be anywhere.
  *   - Every rule in a parent is paid for by every directory below it, which no
  *     per-file budget shows. measureContexts adds up what an edit really loads.
  *
@@ -77,6 +79,36 @@ function refersTo(reference: string, readmeDir: string, target: string, projectR
   return full === null || covers(full, target);
 }
 
+const CODE_SPAN = /`[^`\n]+`/g;
+/** `Booking.total`, not a method call. */
+const NAMED_FIELD = /\b([A-Z]\w*)\.([A-Za-z_]\w*)\b(?!\s*\()/g;
+/** `booking.total = `, also `+=` and the like. Not `==`, `<=` or `=>`. */
+const SET_FIELD = /\b([A-Za-z_]\w*)!?(?:\.|->)([A-Za-z_]\w*)\s*(?:[-+*/%&|^]|\*\*|\/\/|<<|>>>?|&&|\|\||\?\?)?=(?![=>~])/g;
+
+/** One spelling for a type and what is named after it: NewBooking, newBooking and new_booking. */
+const snakeCase = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+
+/** The fields a source file sets, as `new_booking.total`: the field is spelled as in the code. */
+export function fieldsSetIn(source: string): Set<string> {
+  return new Set([...source.matchAll(SET_FIELD)].map(([, object, field]) => `${snakeCase(object!)}.${field}`));
+}
+
+/** The fields a rule names in code spans that one of the files sets, and those files. */
+function findSetters(rule: string, files: string[], fieldsSet: Map<string, Set<string>>) {
+  const fields = new Set<string>();
+  const names = new Set<string>();
+  const spans = (withoutCode(rule).match(CODE_SPAN) ?? []).join(' ');
+  for (const [field, type, name] of spans.matchAll(NAMED_FIELD)) {
+    for (const file of files) {
+      // `new_booking.total` is a Booking's, `rebooking.total` is not.
+      if (![...(fieldsSet.get(file) ?? [])].some((set) => `_${set}`.endsWith(`_${snakeCase(type!)}.${name}`))) continue;
+      fields.add(field);
+      names.add(file);
+    }
+  }
+  return { fields: [...fields], names: [...names] };
+}
+
 /**
  * The project a README belongs to: the nearest directory above it that is its own
  * repository (a submodule, a nested clone) or a vendored package, else the root.
@@ -104,12 +136,18 @@ function isPointer(text: string): boolean {
  * reach every backend file. A submodule or vendored package only speaks for its
  * own files.
  *
+ * With `fieldsSet`, a rule that names `Booking.total` also counts for a file that
+ * sets that field of a booking. Only `Type.field`: matching every identifier in a
+ * rule lists far too many. See docs/DESIGN_DECISIONS.md, Decision 004.
+ *
  * @param targets - files (or directories) being edited
+ * @param fieldsSet - per target, what fieldsSetIn() found in it
  */
 export function findCrossReferences(
   targets: string[],
   readmes: ReadmeText[],
-  projectRoot: string
+  projectRoot: string,
+  fieldsSet: Map<string, Set<string>> = new Map()
 ): CrossReference[] {
   const found: CrossReference[] = [];
   for (const { path, content } of readmes) {
@@ -126,9 +164,13 @@ export function findCrossReferences(
         ...[rule.text, ...inSection].flatMap(pathsIn).filter(hasExtension),
         ...pathsIn(rule.section),
       ];
-      if (references.length === 0) continue;
       const names = outside.filter((t) => references.some((ref) => refersTo(ref, dir, t, projectRoot)));
-      if (names.length > 0) found.push({ ...rule, path, names });
+      if (names.length > 0) {
+        found.push({ ...rule, path, names });
+        continue;
+      }
+      const setters = findSetters(rule.text, outside, fieldsSet);
+      if (setters.fields.length > 0) found.push({ ...rule, path, ...setters });
     }
   }
   return found;
@@ -144,9 +186,11 @@ export function renderCrossReferences(references: CrossReference[], options: { n
     'Written in READMEs of other directories, which do not load here: a change here may need one there. ' +
       'If one contradicts a rule above, follow the rule above and report the contradiction.',
   ];
+  const list = (items: string[]) => items.map((item) => `\`${item}\``).join(', ');
   let group = '';
-  for (const { path, section, names, line, text } of references) {
-    const named = options.names ? ` (names ${names.map((n) => `\`${n}\``).join(', ')})` : '';
+  for (const { path, section, names, fields, line, text } of references) {
+    const what = fields ? `${list(fields)}, set in ${list(names)}` : list(names);
+    const named = options.names ? ` (names ${what})` : '';
     const heading = `#### ${path}${section ? ` › ${section}` : ''}${named}`;
     if (heading !== group) out.push(heading);
     group = heading;

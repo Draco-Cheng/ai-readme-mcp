@@ -209,7 +209,7 @@ The server covered recording conventions (`update_ai_readme`) and injecting them
 
 - A pre-push reminder (a Claude Code PreToolUse hook on `git push`, warn-only) is not built yet.
 - "Required evidence" sections (for example, "a migration change needs a downgrade") would let `check` verify risk-tier rules. This needs a format decision.
-- The `check` skill's accuracy needs a repeatable eval set: planted-violation diffs with answer keys, plus clean diffs, each run N times. `learn` already emits one planted diff per recorded rule.
+- Done since: a repeatable eval set for the `check` skill, with answer keys and clean diffs. See `evals/README.md`.
 
 ---
 
@@ -248,4 +248,38 @@ On the same monorepo:
 ### Open
 
 - Two contradicting rules that share little wording are not found.
-- A cross-directory rule that names only a symbol ("mirrors the backend's `is_expired`"), not a file path, is not delivered to the other side.
+- A cross-directory rule that names only a symbol ("mirrors the backend's `is_expired`"), not a file path, is not delivered to the other side. Decision 004 covers one kind of symbol, fields, for diffs.
+
+---
+
+## Decision 004: Rules a Change Leaves Outdated
+
+**Date:** 2026-12
+**Status:** Implemented in 1.15.0
+**Current Implementation:** `src/core/placement.ts` (`fieldsSetIn`, `findCrossReferences`), `changedFilesFromGit`, `check` skill
+
+### Background
+
+A branch reversed a decision on purpose. It recorded the new rule, and its code followed it. Two older rules still said the opposite, and `check` reported neither:
+
+- One was listed. Claude read it next to the new one and counted both as followed.
+- One was never listed. It named a field of the model and stood beside the model. The branch set that field in another directory, and `get_rules_for_diff` goes by path.
+
+The eval set showed a third gap: git reports a moved file by its new path only, so the rules of the directory it left were not listed.
+
+### Decisions
+
+1. **`check` asks a second question.** After "does the diff break this rule?" it asks "which rule is no longer true once this is merged?". If the diff records the new decision, the older rule is stale. If not, the diff is a violation. Either way a person decides.
+2. **A rule that names `Type.field` is listed when a changed file sets that field.** Only an assignment to something named after the type counts. Matching every identifier a rule names was tried on 78 commits of a real project and dropped: a median of 6 more rules per commit, up to 47.
+3. **The whole changed file is searched, not only its changed lines.** Staged work, ranges and pull requests arrive as a list of files without a diff, and one way to match serves all of them. The price is a few rules about fields the diff itself does not touch.
+4. **A moved file counts at both paths.** The rules of the directory it left are listed, and a path that is gone shows up under stale references.
+
+### Measured
+
+- The eval set: see `evals/README.md`.
+- The last 159 commits of a real monorepo, which list 168 rules at the median: field matching adds nothing to 122 of them and 1 to 4 rules to the other 37. Counting both paths of moved files adds no README to any of the 10 commits that move files.
+
+### Open
+
+- Fields set in an object literal, a constructor call or SQL are not found.
+- `get_context_for_file` does not do this. It would show the rule before the mistake, but every edit would pay for it, and nobody has measured that yet.

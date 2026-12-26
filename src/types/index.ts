@@ -312,12 +312,14 @@ export interface RuleOverlap {
   other: RuleLocation;
 }
 
-/** A rule in a README that does not load for a file, but names that file. */
+/** A rule in a README that does not load for a file, but names that file or a field it sets. */
 export interface CrossReference extends ReadmeRule {
   /** README the rule is written in, relative to project root */
   path: string;
-  /** The files it names, of those asked about */
+  /** The files it names, of those asked about. With `fields`: the files that set one of them */
   names: string[];
+  /** Fields it names (`Booking.total`). Only when it names none of the files itself */
+  fields?: string[];
 }
 
 /** A section about a directory that has its own README elsewhere. */
@@ -360,7 +362,7 @@ export interface DiffRules {
     appliesTo: string[];
     rules: ReadmeRule[];
   }>;
-  /** Rules in READMEs not listed above that name a changed file */
+  /** Rules in READMEs not listed above that name a changed file or a field it sets */
   crossReferences: CrossReference[];
   /** Project-wide agent instruction files present at the root (CLAUDE.md,
    *  AGENTS.md, ...). Listed, not parsed: their format is free-form. */

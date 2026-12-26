@@ -10,7 +10,7 @@
  */
 
 import { existsSync } from 'fs';
-import { open, readFile } from 'fs/promises';
+import { open, readFile, stat } from 'fs/promises';
 import { basename, join } from 'path';
 import { minimatch } from 'minimatch';
 import { simpleGit } from 'simple-git';
@@ -18,7 +18,7 @@ import { AIReadmeScanner, DEFAULT_EXCLUDE_PATTERNS } from './scanner.js';
 import { ContextRouter } from './router.js';
 import { parseRules } from './rules.js';
 import { findStaleReferences, listProjectPaths } from './references.js';
-import { findCrossReferences, renderCrossReferences } from './placement.js';
+import { fieldsSetIn, findCrossReferences, renderCrossReferences } from './placement.js';
 import type { DiffRules, StaleReference } from '../types/index.js';
 
 /**
@@ -34,11 +34,8 @@ export const INSTRUCTION_FILES = [
   '.cursorrules',
 ];
 
-const lines = (out: string) =>
-  out
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
+/** What git prints with `-z`. Without it, git quotes and escapes a name such as `說明.ts`. */
+const paths = (out: string) => out.split('\0').filter(Boolean);
 
 /**
  * Changed files from git, relative to projectRoot.
@@ -46,6 +43,7 @@ const lines = (out: string) =>
  * With `base`: everything the branch changed since it left `base`
  * (`base...HEAD`), plus uncommitted and untracked work when
  * `includeUncommitted`. Without `base`: uncommitted and untracked work only.
+ * A moved file is there with both paths: rules where it was may still name it.
  */
 export async function changedFilesFromGit(
   projectRoot: string,
@@ -59,12 +57,14 @@ export async function changedFilesFromGit(
   // them from the cwd. When projectRoot is a subdirectory (a monorepo package),
   // mixing the two left repo-root paths that match no README, so their rules
   // were silently dropped. --relative also drops files outside projectRoot.
+  const changed = async (range: string) =>
+    paths(await git.diff(['--name-only', '-z', '--no-renames', '--relative', range]));
   if (base) {
-    for (const f of lines(await git.diff(['--name-only', '--relative', `${base}...HEAD`]))) files.add(f);
+    for (const f of await changed(`${base}...HEAD`)) files.add(f);
   }
   if (!base || includeUncommitted) {
-    for (const f of lines(await git.diff(['--name-only', '--relative', 'HEAD']))) files.add(f);
-    for (const f of lines(await git.raw(['ls-files', '--others', '--exclude-standard']))) {
+    for (const f of await changed('HEAD')) files.add(f);
+    for (const f of paths(await git.raw(['ls-files', '-z', '--others', '--exclude-standard']))) {
       files.add(f);
       untracked.add(f);
     }
@@ -88,6 +88,19 @@ async function isBinary(projectRoot: string, file: string): Promise<boolean> {
     return false;
   } finally {
     await handle?.close();
+  }
+}
+
+/** Above this size a file is data or generated: nobody sets a field in it by hand. */
+const MAX_SOURCE_BYTES = 1_000_000;
+
+/** Fields a changed file sets. The whole file, not only its changed lines: `files` comes without a diff. */
+async function fieldsSetByFile(projectRoot: string, file: string): Promise<Set<string>> {
+  const path = join(projectRoot, file);
+  try {
+    return fieldsSetIn((await stat(path)).size > MAX_SOURCE_BYTES ? '' : await readFile(path, 'utf-8'));
+  } catch {
+    return new Set(); // Deleted, or a submodule.
   }
 }
 
@@ -152,11 +165,14 @@ export async function collectDiffRules(
     rules: parseRules(content),
   }));
 
+  const fieldsSet = new Map<string, Set<string>>();
+  for (const f of routed) fieldsSet.set(f, await fieldsSetByFile(projectRoot, f));
   // A README listed above already shows all its rules.
   const crossReferences = findCrossReferences(
     routed,
     index.readmes.filter((r) => !coverage.has(r.path)),
-    projectRoot
+    projectRoot,
+    fieldsSet
   );
 
   const instructionFiles = INSTRUCTION_FILES.filter((f) => existsSync(join(projectRoot, f)));
@@ -249,7 +265,7 @@ export function formatDiffRules(result: DiffRules): string {
 
   if (result.crossReferences.length) {
     out.push('');
-    out.push('### Rules elsewhere that name a changed file');
+    out.push('### Rules elsewhere that name a changed file or a field it sets');
     out.push(renderCrossReferences(result.crossReferences, { names: true }));
   }
 

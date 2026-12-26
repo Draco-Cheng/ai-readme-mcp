@@ -17,7 +17,7 @@ export const rulesForDiffSchema = z.object({
     .optional()
     .describe(
       'Changed files, relative to projectRoot. When given, git is not consulted. ' +
-        'Use this for a PR diff or any file list you already have.'
+        'Use this for a PR diff or any file list you already have. Give a moved file with both its paths.'
     ),
   base: z
     .string()
