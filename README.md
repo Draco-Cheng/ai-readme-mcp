@@ -167,7 +167,7 @@ Conventions make AI output *consistent*. Recorded lessons make it *not regress*.
 - 🔗 **Cross-directory Rules** - "keep `a/dates.ts` in sync with `b/dates.ts`" is recorded once, naming the other side's path. `get_context_for_file` and `get_rules_for_diff` then show it to whoever edits either file, although its README loads for only one of them
 - 🔄 **Update & Sync** - AI can both read and update AI_README files
 - ✅ **Validation & Quality** - Ensure README consistency with token limits and structure checks, and flag paths a README names that no longer exist, rules repeated from a parent README, and sections that belong to another directory's README
-- 🔎 **Diff Checking** - `get_rules_for_diff` collects the rules that apply to a branch, staged work or a PR; the plugin's `check` skill reports where the diff breaks one
+- 🔎 **Diff Checking** - `get_rules_for_diff` collects the rules that apply to a branch, staged work or a PR; the plugin's `check` skill reports where the diff breaks one or leaves one outdated
 - 🗜️ **Auto-Compression** - `compress_ai_readme` removes filler language and verbose phrases automatically, reducing token footprint without losing information
 - 🏗️ **Monorepo Support** - Place AI_README.md files at different folder levels; the tool automatically finds and uses the most relevant one
 - 🧩 **Claude Code Plugin** - One install bundles the MCP server, session-start rules, an edit guard, and three skills
@@ -556,7 +556,7 @@ In your AI assistant (Claude Code, Cursor, etc.), simply say:
 
 Record a rule once, then check every change against it.
 
-- **`check`** - after a change, before you merge. Reports where a diff breaks a recorded rule, citing `<README path>:<line>`. Default target is the current branch; also takes `staged`, `<ref>..<ref>` or `#<pr>`. Not a general code review.
+- **`check`** - after a change, before you merge. Reports where a diff breaks a recorded rule or leaves one outdated, citing `<README path>:<line>`. Default target is the current branch; also takes `staged`, `<ref>..<ref>` or `#<pr>`. Not a general code review.
 - **`learn`** - after you fix a bug or get a review finding. Turns the lesson into an AI_README rule, so the next agent avoids it and `check` can catch it.
 
 | Setup | How to run |
@@ -697,8 +697,8 @@ The AI will automatically run the full cycle: `validate_ai_readmes` → `compres
 The package also runs as a command-line tool. `validate` runs the same deterministic checks as `validate_ai_readmes`: structure, token budget, stale references, repeated rules, and misplaced sections. It also prints the most tokens a single edit loads, counting parent READMEs; that line never fails the run. There is no LLM call, so the result is the same on every run, and CI can fail a pull request on it.
 
 ```bash
-npx -y ai-readme-mcp@1.14.1 validate            # project in the current directory
-npx -y ai-readme-mcp@1.14.1 validate packages/web --strict
+npx -y ai-readme-mcp@1.15.0 validate            # project in the current directory
+npx -y ai-readme-mcp@1.15.0 validate packages/web --strict
 ```
 
 | Option | Effect |
@@ -723,7 +723,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npx -y ai-readme-mcp@1.14.1 validate --strict
+      - run: npx -y ai-readme-mcp@1.15.0 validate --strict
 ```
 
 Pin the version, as above, so a new release cannot fail your CI unannounced. Judging whether a diff breaks a rule needs an LLM, so it stays in the agent: run the `check` workflow there.
@@ -958,7 +958,8 @@ Lists the AI_README rules that apply to a set of changed files, for reviewing a 
 // Parameters
 {
   projectRoot: string;           // Required: Project root directory
-  files?: string[];              // Optional: changed files (relative). When given, git is not consulted
+  files?: string[];              // Optional: changed files (relative). When given, git is not consulted.
+                                 // Give a moved file with both its paths
   base?: string;                 // Optional: git ref, e.g. "origin/main" -> files changed since base...HEAD (must not start with "-")
   includeUncommitted?: boolean;  // Optional: with base, also uncommitted + untracked files (default: true)
   excludePatterns?: string[];    // Optional: Glob patterns to exclude
@@ -981,17 +982,22 @@ Lists the AI_README rules that apply to a set of changed files, for reviewing a 
     appliesTo: string[];         // changed files it covers; ['*'] = all of them
     rules: Array<{ line: number; section: string; text: string }>;
   }>;
-  crossReferences: Array<{       // rules in READMEs not listed above that name a changed file
+  crossReferences: Array<{       // rules in READMEs not listed above that name a changed file or a field it sets
     path: string;
     line: number;
     section: string;
     text: string;
-    names: string[];             // the changed files the rule names
+    names: string[];             // the changed files the rule names, or that set one of `fields`
+    fields?: string[];           // the fields it names, e.g. "Order.total"
   }>;
   instructionFiles: string[];    // root CLAUDE.md / AGENTS.md / ... present (listed, not parsed)
   staleReferences: Array<{ file: string; line: number; reference: string }>;
 }
 ```
+
+**Rules about a field:** "`Order.total` never changes after payment" stands beside the model, while the code that sets the field can be anywhere. Such a rule is listed when a changed file contains an assignment to that field of something named after the type: `order.total = ...`, `newOrder.total += ...`. Write the field as `Type.field` in backticks for this to work. Fields set in another way, such as an object literal or SQL, are not found.
+
+**Moved files** count at both paths, because rules in the directory a file left may still name it.
 
 Why a separate tool: reviewing a diff with `get_context_for_file` takes one call per directory, and each call repeats the whole parent chain (the root README comes back once per directory). In a 14-file trial on a real monorepo, this tool returned the 6 relevant READMEs once each in a single call.
 

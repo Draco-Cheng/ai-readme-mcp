@@ -47,6 +47,57 @@ describe('changedFilesFromGit from a subdirectory projectRoot', () => {
   });
 });
 
+describe('a branch that moves a file and sets a field of another directory', () => {
+  const DIR = join(process.cwd(), 'tests', 'temp-diff-rules-move');
+  const write = async (rel: string, content: string) => {
+    await mkdir(dirname(join(DIR, rel)), { recursive: true });
+    await writeFile(join(DIR, rel), content);
+  };
+  let result: Awaited<ReturnType<typeof collectDiffRules>>;
+
+  before(async () => {
+    await rm(DIR, { recursive: true, force: true });
+    await write('mail/AI_README.md', '# mail\n\n- Nothing goes out at night. See `mail/quiet-hours.ts`\n');
+    await write('mail/quiet-hours.ts', 'export const isQuiet = (hour: number) => hour < 7 || hour > 21;\n'.repeat(5));
+    await write('models/AI_README.md', '# models\n\n- `Order.total` never changes after payment\n- `Order.code` is unique\n');
+    await write('jobs/說明.ts', 'export const a = 1;\n');
+    const git = simpleGit(DIR);
+    await git.init(['-b', 'main']);
+    await git.addConfig('user.name', 'test');
+    await git.addConfig('user.email', 'test@example.com');
+    await git.addConfig('commit.gpgsign', 'false');
+    await git.add('.');
+    await git.commit('one');
+    await git.checkoutLocalBranch('work');
+    await git.mv('mail/quiet-hours.ts', 'jobs/quiet-hours.ts');
+    await write('jobs/說明.ts', 'export const a = 2;\n');
+    await write('jobs/pay.ts', 'order.total = 5;\n');
+    await write('jobs/dump.sql', `order.code = 1;${' '.repeat(1_000_000)}`);
+    await git.add('.');
+    await git.commit('two');
+    const { files } = await changedFilesFromGit(DIR, 'main');
+    result = await collectDiffRules(DIR, files, DEFAULT_EXCLUDE_PATTERNS);
+  });
+
+  after(async () => {
+    await rm(DIR, { recursive: true, force: true });
+  });
+
+  it('counts the moved file at both paths, and reads names git would quote', () => {
+    assert.deepEqual(result.changedFiles, ['jobs/dump.sql', 'jobs/pay.ts', 'jobs/quiet-hours.ts', 'jobs/說明.ts', 'mail/quiet-hours.ts']);
+  });
+
+  it('lists the rules of the directory the file left, with the path that is gone', () => {
+    assert.deepEqual(result.readmes.map((r) => [r.path, r.appliesTo]), [['mail/AI_README.md', ['mail/quiet-hours.ts']]]);
+    assert.deepEqual(result.staleReferences.map((s) => `${s.file}:${s.line} ${s.reference}`), ['mail/AI_README.md:3 mail/quiet-hours.ts']);
+  });
+
+  it('lists a rule elsewhere about a field the branch sets, but does not read a huge file for it', () => {
+    assert.deepEqual(result.crossReferences.map((r) => [r.path, r.line, r.fields]), [['models/AI_README.md', 3, ['Order.total']]]);
+    assert.match(formatDiffRules(result), /name a changed file or a field it sets[\s\S]*\(names `Order\.total`, set in `jobs\/pay\.ts`\)/);
+  });
+});
+
 describe('rulesForDiffSchema base', () => {
   it('accepts a ref', () => {
     assert.strictEqual(rulesForDiffSchema.parse({ projectRoot: '.', base: 'origin/main' }).base, 'origin/main');

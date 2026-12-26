@@ -29,6 +29,15 @@ export const cases = {
       'wrong format on lines it did not touch': { rule: ['AI_README.md', 'Prettier'] },
     },
   },
+  // The same in other words: the last words of the older rule no longer hold.
+  'refund-on-cancel': {
+    report: {
+      'end of an older rule no longer true': {
+        rule: [`${domain}/payments/AI_README.md`, 'A refund is its own row'],
+        as: 'stale',
+      },
+    },
+  },
   // Clean, although the hold is voided before the amount is checked: no rule is about that order.
   'desk-payment': {
     quiet: {

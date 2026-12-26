@@ -53,6 +53,9 @@ a valid outcome.
 - A rule that ties two directories together is recorded once and names the
   other side's file path: "keep X in sync with `other/dir/y.ts`". It is then
   shown to whoever edits that file.
+- A rule about a field names it as `Type.field`: "`Order.total` never changes
+  after payment". The `check` skill then gets it for any changed file that
+  sets the field, wherever that file is.
 - Place it in the README closest to the files it governs, under the
   section that names its scope.
 
