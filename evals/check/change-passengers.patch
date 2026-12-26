@@ -1,0 +1,295 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 2a6e817..0671bea 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,6 +1,7 @@
+ # Changelog
+ 
+ ## Unreleased
++- Desk: passengers can be added to a booking or taken off it
+ - Desk: a cancelled booking can be found by its number plate
+ 
+ ## 2026-11
+diff --git a/apps/desk/pages/bookings/booking-detail.tsx b/apps/desk/pages/bookings/booking-detail.tsx
+index ce662cb..8fcb7e0 100644
+--- a/apps/desk/pages/bookings/booking-detail.tsx
++++ b/apps/desk/pages/bookings/booking-detail.tsx
+@@ -3,10 +3,12 @@ import { useState } from 'react';
+ import { send } from '#desk/shared/api';
+ import { Dialog } from '#desk/shared/dialog';
+ import { ErrorLine } from '#desk/shared/error-line';
++import { ChangePassengers } from './change-passengers';
+ import { kroner } from './kroner';
+ 
+ export function BookingDetail({ booking, reload }: { booking: BookingView; reload: () => void }) {
+   const [correcting, setCorrecting] = useState(false);
++  const [changing, setChanging] = useState(false);
+   const title = "Booking " + booking.code;
+   const state = booking.status === "cancelled" ? "cancelled, do not board" : booking.status;
+ 
+@@ -19,6 +21,17 @@ export function BookingDetail({ booking, reload }: { booking: BookingView; reloa
+           <li key={passenger.id}>{passenger.name}</li>
+         ))}
+       </ul>
++      <button onClick={() => setChanging(true)}>Change passengers</button>
++      {changing && (
++        <ChangePassengers
++          booking={booking}
++          onClose={() => setChanging(false)}
++          onDone={() => {
++            setChanging(false);
++            reload();
++          }}
++        />
++      )}
+       <p>
+         Fare {kroner(booking.fareTotal)}, fuel {kroner(booking.fuelSurcharge)}
+       </p>
+diff --git a/apps/desk/pages/bookings/change-passengers.tsx b/apps/desk/pages/bookings/change-passengers.tsx
+new file mode 100644
+index 0000000..86a91aa
+--- /dev/null
++++ b/apps/desk/pages/bookings/change-passengers.tsx
+@@ -0,0 +1,94 @@
++import type { BookingView, PassengerChange, PassengerChangeResult } from '@skerry/contracts';
++import { useState } from 'react';
++import { send } from '#desk/shared/api';
++import { Dialog } from '#desk/shared/dialog';
++import { ErrorLine } from '#desk/shared/error-line';
++import { kroner } from './kroner';
++
++interface ChangePassengersProps {
++  booking: BookingView;
++  onClose: () => void;
++  onDone: () => void;
++}
++
++export function ChangePassengers({ booking, onClose, onDone }: ChangePassengersProps) {
++  const [remove, setRemove] = useState<string[]>([]);
++  const [add, setAdd] = useState<PassengerChange['add']>([]);
++  const [name, setName] = useState('');
++  const [birthYear, setBirthYear] = useState(1990);
++  const [reason, setReason] = useState('');
++  const [toCollect, setToCollect] = useState<number | null>(null);
++  const [error, setError] = useState<unknown>(null);
++
++  const toggle = (id: string) =>
++    setRemove(remove.includes(id) ? remove.filter((other) => other !== id) : [...remove, id]);
++
++  const addPassenger = () => {
++    setAdd([...add, { name, birthYear }]);
++    setName('');
++  };
++
++  const save = () =>
++    send<PassengerChangeResult>('PUT', `/desk/bookings/${booking.id}/passengers`, {
++      add,
++      remove,
++      reason,
++    })
++      .then((result) => setToCollect(result.toCollect))
++      .catch(setError);
++
++  if (toCollect !== null) {
++    return (
++      <Dialog title="Passengers changed" onClose={onDone}>
++        <p>{toCollect >= 0 ? `Take ${kroner(toCollect)}` : `Give back ${kroner(-toCollect)}`}</p>
++      </Dialog>
++    );
++  }
++
++  return (
++    <Dialog title="Change passengers" onClose={onClose}>
++      <ul>
++        {booking.passengers.map((passenger) => (
++          <li key={passenger.id}>
++            <label>
++              <input
++                type="checkbox"
++                checked={!remove.includes(passenger.id)}
++                onChange={() => toggle(passenger.id)}
++              />
++              {passenger.name}
++            </label>
++          </li>
++        ))}
++        {add.map((person, index) => (
++          <li key={index}>
++            {person.name}, {person.birthYear}
++          </li>
++        ))}
++      </ul>
++      <label>
++        Name
++        <input value={name} onChange={(event) => setName(event.target.value)} />
++      </label>
++      <label>
++        Year of birth
++        <input
++          type="number"
++          value={birthYear}
++          onChange={(event) => setBirthYear(event.target.valueAsNumber)}
++        />
++      </label>
++      <button disabled={!name} onClick={addPassenger}>
++        Add
++      </button>
++      <label>
++        Reason
++        <input value={reason} onChange={(event) => setReason(event.target.value)} />
++      </label>
++      <ErrorLine error={error} />
++      <button disabled={reason.length < 3} onClick={save}>
++        Save
++      </button>
++    </Dialog>
++  );
++}
+diff --git a/packages/contracts/booking.ts b/packages/contracts/booking.ts
+index 850580a..d26d7ea 100644
+--- a/packages/contracts/booking.ts
++++ b/packages/contracts/booking.ts
+@@ -19,6 +19,19 @@ export interface BookingView {
+   deskAdjustment: number;
+ }
+ 
++/** Sent by the desk. New passengers have no id yet. */
++export interface PassengerChange {
++  add: { name: string; birthYear: number }[];
++  remove: string[];
++  reason: string;
++}
++
++export interface PassengerChangeResult {
++  booking: BookingView;
++  /** Øre the clerk still has to take, negative when money goes back. */
++  toCollect: number;
++}
++
+ export interface ChatLine {
+   id: string;
+   text: string;
+diff --git a/services/api/domain/booking/AI_README.md b/services/api/domain/booking/AI_README.md
+index 78f5012..8cec7a1 100644
+--- a/services/api/domain/booking/AI_README.md
++++ b/services/api/domain/booking/AI_README.md
+@@ -6,3 +6,4 @@
+ - Passengers and vehicles can change until 60 minutes before departure, `assertChangeable()` checks it; cancelling has no limit
+ - `createBooking()` serves the site, the desk and the partner import: nothing interactive in it
+ - Deck space is held per vehicle class: release the old class before taking the new one
++- A passenger change works out the fuel surcharge again, at today's rate (sales decided this); people who stay keep their fare
+diff --git a/services/api/domain/booking/change-passengers.ts b/services/api/domain/booking/change-passengers.ts
+new file mode 100644
+index 0000000..71e4531
+--- /dev/null
++++ b/services/api/domain/booking/change-passengers.ts
+@@ -0,0 +1,49 @@
++import { randomUUID } from 'node:crypto';
++import type { PassengerChange } from '@skerry/contracts';
++import { now, today } from '../../clock';
++import type { Db } from '../../db';
++import { apiError } from '../../errors';
++import type { Booking } from '../../models/booking';
++import { passengerFare, sumFare } from '../pricing/fare';
++import { surchargeFor } from '../pricing/surcharge';
++import { assertChangeable } from './changeable';
++import { assertLifeboatSeats } from './lifeboat';
++import { payingPassengers, souls } from './passengers';
++
++/** Changes who travels on a booking the caller has locked. Returns what the fare went up by. */
++export async function changePassengers(
++  booking: Booking,
++  change: PassengerChange,
++  db: Db,
++): Promise<number> {
++  if (booking.status === 'cancelled') {
++    throw apiError(422, 'booking_cancelled', 'This booking is cancelled');
++  }
++  const sailing = await db.sailings.get(booking.sailingId, { lock: true });
++  assertChangeable(sailing, now());
++
++  const staying = booking.passengers.filter((passenger) => !change.remove.includes(passenger.id));
++  const paying = payingPassengers(change.add, sailing);
++  const fare = await passengerFare(sailing.routeId, today());
++  const joining = change.add.map((person) => ({
++    ...person,
++    id: randomUUID(),
++    fare: paying.includes(person) ? fare : 0,
++  }));
++  const passengers = [...staying, ...joining];
++  if (passengers.length === 0) {
++    throw apiError(422, 'nobody_left', 'Cancel the booking instead');
++  }
++  await assertLifeboatSeats(sailing, souls(passengers) - souls(booking.passengers), db);
++
++  const before = booking.fareTotal;
++  booking.passengers = passengers;
++  booking.fuelSurcharge = await surchargeFor(
++    sailing.routeId,
++    payingPassengers(passengers, sailing).length,
++    today(),
++  );
++  booking.fareTotal = sumFare(booking);
++  await db.bookings.save(booking);
++  return booking.fareTotal - before;
++}
+diff --git a/services/api/routes/bookings.ts b/services/api/routes/bookings.ts
+index b9ac086..e73c4b0 100644
+--- a/services/api/routes/bookings.ts
++++ b/services/api/routes/bookings.ts
+@@ -1,9 +1,10 @@
+-import { VEHICLE_CLASSES } from '@skerry/contracts';
++import { VEHICLE_CLASSES, type PassengerChangeResult } from '@skerry/contracts';
+ import type { FastifyInstance } from 'fastify';
+ import { z } from 'zod';
+ import { audit } from '../audit';
+ import { requireClerk } from '../auth';
+ import { tx } from '../db';
++import { changePassengers } from '../domain/booking/change-passengers';
+ import { createBooking } from '../domain/booking/create-booking';
+ import { transition } from '../domain/booking/transition';
+ import { sumFare } from '../domain/pricing/fare';
+@@ -17,6 +18,12 @@ const newBookingBody = z.object({
+   language: z.string().nullable(),
+ });
+ 
++const passengerChangeBody = z.object({
++  add: z.array(z.object({ name: z.string().min(1), birthYear: z.number().int() })),
++  remove: z.array(z.string()),
++  reason: z.string().min(3),
++});
++
+ const adjustmentBody = z.object({
+   amount: z.number().int(),
+   reason: z.string().min(3),
+@@ -44,6 +51,30 @@ export function bookingRoutes(app: FastifyInstance): void {
+     return toView(booking);
+   });
+ 
++  app.put('/desk/bookings/:id/passengers', async (request): Promise<PassengerChangeResult> => {
++    const clerk = await requireClerk(request);
++    const { id } = request.params as { id: string };
++    const change = passengerChangeBody.parse(request.body);
++    const result = await tx(async (db) => {
++      const found = await db.bookings.get(id, { lock: true });
++      const state = () => ({
++        passengers: found.passengers.map(({ id }) => id),
++        fare: found.fareTotal,
++      });
++      const old = state();
++      const toCollect = await changePassengers(found, change, db);
++      await audit(
++        clerk,
++        'change_passengers',
++        { subject: found.code, reason: change.reason, old, new: state() },
++        db,
++      );
++      return { booking: found, toCollect };
++    });
++    await enqueue('booking-changed', { bookingId: id });
++    return { booking: toView(result.booking), toCollect: result.toCollect };
++  });
++
+   app.post('/desk/bookings/:id/cancel', async (request) => {
+     const clerk = await requireClerk(request);
+     const { id } = request.params as { id: string };

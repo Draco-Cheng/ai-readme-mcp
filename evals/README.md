@@ -33,6 +33,58 @@ Each case in `cases.mjs` gives Claude a fresh copy of a small project and one ta
 - Read the answers behind a failure: some are milder than the score suggests.
 - A grader encodes a design choice. Check that it is still the behavior you want.
 
+## The `check` set
+
+Does `/ai-readme:check` report the rules a branch breaks, and stay quiet about the rest?
+
+```bash
+npm --prefix evals run eval:check                                   # main against HEAD, each branch once
+EVAL_REFS=main npm --prefix evals run eval:check -- --repeat 5      # one ref, five times
+npm --prefix evals run eval:check -- --filter-pattern group-rates   # one branch
+```
+
+Each run gives Claude the plugin and the server of one ref, and a fresh copy of an invented project with one branch to check. Code compares the report with an answer key. 30 runs cost about $5 of usage and take 3 to 4 minutes.
+
+- `check/project.txt`: the project before the branch, all files in one. 16 AI_READMEs, 86 rules.
+- `check/<case>.patch`: the branch. `node evals/check/edit.mjs <case>` opens it in a folder, or starts a new one.
+- `check/cases.mjs`: the answer key. `report` is what the check must bring up, `quiet` is what only looks broken. Any other finding is a false alarm.
+
+Most branches come from real uses of `check` in a private project, a few mistakes are planted. Every case is rebuilt from nothing and keeps only the relation between the rule and the diff. Never copy text, code or names from the original.
+
+Below the scores a run lists what was not plain ok:
+
+- `never listed`: `get_rules_for_diff` did not give Claude the rule. A gap in the tool.
+- `listed, not reported`: Claude had the rule and passed over it. A gap in the skill.
+- `ok, though never listed`: Claude came across the rule by itself. Do not count on that in a large project.
+- `REFUSED`: the eval refused a command, which changes what Claude looks at. If it only reads, allow it in `check/permissions.mjs`, with only the options it needs.
+
+The run has no sandbox: `check/permissions.mjs` decides about every tool call, and git gets no network and none of your own settings. Commands still run as you, and Claude can read any file you can. The sandbox of the Agent SDK did not start on native Windows ("feature gate off", SDK 0.3.357).
+
+Read the report behind a false alarm before you trust the score. Sometimes the report is right and the branch has a mistake nobody planned: then fix the branch.
+
+## 2026-12-26: `check` in 1.14.1
+
+Model `claude-sonnet-5-6`, main (814829c), 5 runs per branch, 15 for `change-passengers`.
+
+| Branch | What is in it | Reported |
+| --- | --- | --- |
+| change-passengers | A decision reversed on purpose, while an older rule still states the old one: | |
+| | - the rule is in a README of a changed directory | 8/15 |
+| | - the rule is in a README of another directory | 0/15 |
+| new-harbour | A function renamed and a file moved, both named in rules | 10/10 |
+| group-rates | Four rules broken | 20/20 |
+| publish-timetable | Two rules broken, one that only looks broken | 10/10 |
+| desk-payment | Two rules that only look broken | |
+| delay-notice | Three rules that only look broken | |
+
+- No false alarm in 40 runs. Mean cost per run: $0.15.
+- `change-passengers` rebuilds two misses from real use. `check` still makes both.
+- 8/15: Claude gets the old rule and the new one. In the other 7 runs it counts both as followed.
+- 0/15: `get_rules_for_diff` goes by path, and the branch changes no file in that directory.
+- `new-harbour`: the rule about the moved file is not listed either, because the tool sees only the new path. Claude found it every time by searching.
+- The first 5 runs of `change-passengers` gave 1/5 for the listed rule, the next 10 gave 7/10. Compare versions with at least 15 runs there.
+- Not covered: other models, a large project, reports in another language, `staged` and pull request targets.
+
 ## 2026-12-23: cross-directory rules (PR #34)
 
 Model `claude-sonnet-5-6`, 5 runs per cell. Measured with the script that came before promptfoo; one promptfoo run per cell agreed.

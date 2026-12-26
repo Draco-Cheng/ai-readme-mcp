@@ -1,0 +1,179 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 2a6e817..a3892f9 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,6 +1,9 @@
+ # Changelog
+ 
+ ## Unreleased
++- Site: the chat tells passengers when their sailing is delayed
++- Site: chat lines in Japanese no longer run off the kiosk screen
++- Site: the maps of a route work on board
+ - Desk: a cancelled booking can be found by its number plate
+ 
+ ## 2026-11
+diff --git a/apps/web/pages/chat/chat-page.tsx b/apps/web/pages/chat/chat-page.tsx
+index 5cd6294..aed1c38 100644
+--- a/apps/web/pages/chat/chat-page.tsx
++++ b/apps/web/pages/chat/chat-page.tsx
+@@ -1,4 +1,5 @@
+ import type { ChatLine } from '@skerry/contracts';
++import { wrapChat } from '../../shared/chat-text';
+ import { textFor } from '../../shared/i18n';
+ 
+ export function ChatPage({ data }: { data: { lines: ChatLine[]; language: string } }) {
+@@ -7,7 +8,12 @@ export function ChatPage({ data }: { data: { lines: ChatLine[]; language: string
+     <main>
+       <h1>{t('chat.title')}</h1>
+       {data.lines.map((line) => (
+-        <p key={line.id}>{line.text}</p>
++        // A line such as `出航は14:30の予定です。` has no space to break at, wrapChat() cuts it.
++        <div key={line.id}>
++          {wrapChat(line.text).map((part, index) => (
++            <p key={index}>{part}</p>
++          ))}
++        </div>
+       ))}
+     </main>
+   );
+diff --git a/apps/web/pages/route/route-page.tsx b/apps/web/pages/route/route-page.tsx
+index 8bc9d82..fb295ee 100644
+--- a/apps/web/pages/route/route-page.tsx
++++ b/apps/web/pages/route/route-page.tsx
+@@ -10,11 +10,11 @@ export function RoutePage({ data }: { data: Awaited<ReturnType<typeof loadRoute>
+     <main>
+       <section>
+         <h2>{t('route.from')}</h2>
+-        <HarbourMap harbour={data.route.from} />
++        <HarbourMap harbour={data.route.from} offlineTiles />
+       </section>
+       <section>
+         <h2>{t('route.to')}</h2>
+-        <HarbourMap harbour={data.route.to} />
++        <HarbourMap harbour={data.route.to} offlineTiles />
+       </section>
+     </main>
+   );
+diff --git a/apps/web/shared/AI_README.md b/apps/web/shared/AI_README.md
+index 601ad9a..b61450d 100644
+--- a/apps/web/shared/AI_README.md
++++ b/apps/web/shared/AI_README.md
+@@ -6,3 +6,4 @@
+ - Icons by name from `icon.tsx`, no inline SVG
+ - Components take text as props, they never read i18n themselves
+ - No `position: fixed`: the kiosk browser puts it under the keyboard
++- `HarbourMap` needs `offlineTiles`: the tile server cannot be reached from the wifi on board
+diff --git a/apps/web/shared/chat-text.ts b/apps/web/shared/chat-text.ts
+index 6bc5bd9..edb4ed5 100644
+--- a/apps/web/shared/chat-text.ts
++++ b/apps/web/shared/chat-text.ts
+@@ -1,8 +1,12 @@
+-/** Breaks a chat line for the kiosk screen. */
++/**
++ * Breaks a chat line for the kiosk screen. Japanese has no spaces: `ご予約の便は遅れています。`
++ * counted as one word and ran off the screen, so a word longer than a line is cut.
++ */
+ export function wrapChat(text: string, columns = 40): string[] {
+   const lines: string[] = [];
+   let line = '';
+-  for (const word of text.split(' ')) {
++  const words = text.split(' ').flatMap((word) => cut(word, columns));
++  for (const word of words) {
+     if (line && line.length + word.length + 1 > columns) {
+       lines.push(line);
+       line = word;
+@@ -13,3 +17,10 @@ export function wrapChat(text: string, columns = 40): string[] {
+   if (line) lines.push(line);
+   return lines;
+ }
++
++function cut(word: string, columns: number): string[] {
++  const letters = [...word];
++  const parts: string[] = [];
++  while (letters.length > columns) parts.push(letters.splice(0, columns).join(''));
++  return [...parts, letters.join('')];
++}
+diff --git a/services/api/domain/notify/messages.ts b/services/api/domain/notify/messages.ts
+index fb9b085..3f9e52c 100644
+--- a/services/api/domain/notify/messages.ts
++++ b/services/api/domain/notify/messages.ts
+@@ -1,3 +1,4 @@
++import { harbourTime } from '../../clock';
+ import type { Booking } from '../../models/booking';
+ import { pickLanguage } from './language';
+ 
+@@ -11,6 +12,17 @@ export function greeting(booking: Booking, pageLanguage: string): string {
+   return texts[pickLanguage(pageLanguage, booking.language)];
+ }
+ 
++/** Written to the chat when a clerk enters a delay. */
++export function delayed(booking: Booking, departsAt: string): string {
++  const time = harbourTime(departsAt);
++  const texts = {
++    en: `Your sailing is delayed. It now leaves at ${time}.`,
++    nb: `Avgangen din er forsinket. Ny tid er ${time}.`,
++    ja: `ご予約の便は遅れています。出航は${time}の予定です。`,
++  };
++  return texts[pickLanguage(booking.chatLanguage)];
++}
++
+ export function cancelled(booking: Booking, language: string | null): string {
+   const texts = {
+     en: `Booking ${booking.code} is cancelled.`,
+diff --git a/services/api/routes/sailings.ts b/services/api/routes/sailings.ts
+index 882b78d..276ab7d 100644
+--- a/services/api/routes/sailings.ts
++++ b/services/api/routes/sailings.ts
+@@ -1,10 +1,26 @@
+ import type { FastifyInstance } from 'fastify';
++import { z } from 'zod';
+ import { audit } from '../audit';
+ import { requireClerk } from '../auth';
+ import { now } from '../clock';
+-import { tx } from '../db';
++import { tx, type Db } from '../db';
++import { delayed } from '../domain/notify/messages';
++import type { Booking } from '../models/booking';
+ import { enqueue } from '../queue';
+ 
++const delayBody = z.object({ departsAt: z.string().datetime() });
++
++/** Every booking on a sailing that still travels. */
++async function travelling(sailingId: string, db: Db): Promise<Booking[]> {
++  const all: Booking[] = [];
++  let page: Booking[];
++  do {
++    page = await db.bookings.find({ sailingId }, { after: all.at(-1)?.id });
++    all.push(...page);
++  } while (page.length === 100);
++  return all.filter((booking) => booking.status !== 'cancelled');
++}
++
+ export function sailingRoutes(app: FastifyInstance): void {
+   app.get('/routes/:routeId/sailings', async (request) => {
+     const { routeId } = request.params as { routeId: string };
+@@ -12,6 +28,24 @@ export function sailingRoutes(app: FastifyInstance): void {
+     return tx((db) => db.sailings.find({ routeId }, { after }));
+   });
+ 
++  app.post('/desk/sailings/:id/delay', async (request) => {
++    const clerk = await requireClerk(request);
++    const { id } = request.params as { id: string };
++    const { departsAt } = delayBody.parse(request.body);
++    const bookings = await tx(async (db) => {
++      const sailing = await db.sailings.get(id, { lock: true });
++      const old = sailing.departsAt;
++      sailing.departsAt = departsAt;
++      await db.sailings.save(sailing);
++      await audit(clerk, 'delay_sailing', { subject: id, old, new: departsAt }, db);
++      return travelling(id, db);
++    });
++    for (const booking of bookings) {
++      await enqueue('chat-line', { bookingId: booking.id, text: delayed(booking, departsAt) });
++    }
++    return { ok: true };
++  });
++
+   app.post('/desk/sailings/:id/cancel', async (request) => {
+     const clerk = await requireClerk(request);
+     const { id } = request.params as { id: string };

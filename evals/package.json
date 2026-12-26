@@ -8,6 +8,7 @@
   },
   "scripts": {
     "eval": "node --env-file=promptfoo.env node_modules/promptfoo/dist/src/entrypoint.js eval -c promptfooconfig.mjs --no-cache -j 6",
+    "eval:check": "node --env-file=promptfoo.env node_modules/promptfoo/dist/src/entrypoint.js eval -c check/promptfooconfig.mjs --no-cache -j 6 --no-table",
     "view": "node --env-file=promptfoo.env node_modules/promptfoo/dist/src/entrypoint.js view"
   },
   "dependencies": {
