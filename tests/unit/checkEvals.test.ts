@@ -78,6 +78,7 @@ describe('check evals', () => {
       'B=$(git merge-base origin/main HEAD) && git diff "$B" -- x | head -50 # it\'s all',
       'for f in api/{pay,refund}.ts; do [ -f "$f" ] && { echo "$f"; sed -n \'1,40p\' "$f"; }; done',
       '(cd api && ls) 2>/dev/null || true',
+      'echo "fetch=$?"; git rev-parse @{u}; grep -nE "a$|b$" x; sed -n \'9,$p\' x; sed -n "9,\\$p" x',
     ];
     // Never run, only read: what could slip through, one trick per line.
     const changes = [
@@ -116,6 +117,25 @@ describe('check evals', () => {
       'echo "${ npm test; }"',
       'x=\'$(npm test)\'; echo "${x@P}"',
       'echo "not closed',
+      "x='a[$(npm test)]'; echo $[x]",
+      "cat='a[$(npm test)]'; ((cat))",
+      "cat='a[$(npm test)]'; (\\\n(cat))",
+      'git diff {--output=a,b}',
+      'git diff {,a}--output=b',
+      'git diff --{output=a,b}',
+      'git grep {0..-1}O"npm test" a',
+      'x=output=a; git diff --$x',
+      'x=; git diff $x--output=a',
+      'git diff a$IFS--output=b',
+      'echo --output=a; git diff $_',
+      'git -C $x diff push',
+      'git -C p{x,ush} diff',
+      'git -C 12>/dev/null diff push',
+      'sed -n 1p {-i,a}',
+      "p='1e npm test'; sed -n \"$p\" a",
+      "p='1e npm test'; sed -n \"$\\\np\" a",
+      'for x do npm test; done',
+      'echo a \\\r\nnpm test',
     ];
     assert.deepStrictEqual(looks.filter((command) => !onlyLooks(command)), []);
     assert.deepStrictEqual(changes.filter(onlyLooks), []);
