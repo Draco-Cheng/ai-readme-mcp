@@ -1,0 +1,234 @@
+diff --git a/db/migrations/0057_groups.down.sql b/db/migrations/0057_groups.down.sql
+new file mode 100644
+index 0000000..8ebc1bc
+--- /dev/null
++++ b/db/migrations/0057_groups.down.sql
+@@ -0,0 +1,2 @@
++alter table bookings drop column group_id;
++drop table groups;
+diff --git a/db/migrations/0057_groups.sql b/db/migrations/0057_groups.sql
+new file mode 100644
+index 0000000..fc6ba46
+--- /dev/null
++++ b/db/migrations/0057_groups.sql
+@@ -0,0 +1,6 @@
++create table groups (
++  id text primary key,
++  name text not null,
++  sailing_id text not null references sailings (id)
++);
++alter table bookings add column group_id text references groups (id);
+diff --git a/packages/contracts/group.ts b/packages/contracts/group.ts
+new file mode 100644
+index 0000000..3633bcc
+--- /dev/null
++++ b/packages/contracts/group.ts
+@@ -0,0 +1,9 @@
++/** What the desk prints as an offer to a travel agent. */
++export interface GroupOffer {
++  /** People who pay a fare. */
++  paying: number;
++  /** Percent off. */
++  discount: number;
++  /** Before the discount. */
++  fareTotal: number;
++}
+diff --git a/packages/contracts/index.ts b/packages/contracts/index.ts
+index 9527f8e..71d7ac5 100644
+--- a/packages/contracts/index.ts
++++ b/packages/contracts/index.ts
+@@ -1,4 +1,5 @@
+ export * from './booking';
++export * from './group';
+ export * from './harbours';
+ export * from './sailing';
+ export * from './vehicle-classes';
+diff --git a/packages/contracts/vehicle-classes.ts b/packages/contracts/vehicle-classes.ts
+index 4412a07..daac6c1 100644
+--- a/packages/contracts/vehicle-classes.ts
++++ b/packages/contracts/vehicle-classes.ts
+@@ -1,4 +1,4 @@
+ /** In the order the deck is loaded. */
+-export const VEHICLE_CLASSES = ['lorry', 'van', 'car', 'motorbike', 'bicycle'] as const;
++export const VEHICLE_CLASSES = ['lorry', 'coach', 'van', 'car', 'motorbike', 'bicycle'] as const;
+ 
+ export type VehicleClass = (typeof VEHICLE_CLASSES)[number];
+diff --git a/services/api/app.ts b/services/api/app.ts
+index e8d8efd..8b2d05a 100644
+--- a/services/api/app.ts
++++ b/services/api/app.ts
+@@ -3,6 +3,7 @@ import { ZodError } from 'zod';
+ import { ApiError } from './errors';
+ import { bookingRoutes } from './routes/bookings';
+ import { chatRoutes } from './routes/chat';
++import { groupRoutes } from './routes/groups';
+ import { paymentRoutes } from './routes/payments';
+ import { sailingRoutes } from './routes/sailings';
+ import { timetableRoutes } from './routes/timetables';
+@@ -21,6 +22,7 @@ export function buildApp() {
+   });
+   bookingRoutes(app);
+   chatRoutes(app);
++  groupRoutes(app);
+   paymentRoutes(app);
+   sailingRoutes(app);
+   timetableRoutes(app);
+diff --git a/services/api/db.ts b/services/api/db.ts
+index 6af2eb5..8fbe413 100644
+--- a/services/api/db.ts
++++ b/services/api/db.ts
+@@ -1,5 +1,6 @@
+ import { Pool } from 'pg';
+ import type { Booking } from './models/booking';
++import type { Group } from './models/group';
+ import type { Payment } from './models/payment';
+ import type { Sailing } from './models/sailing';
+ import type { Timetable } from './models/timetable';
+@@ -9,6 +10,7 @@ export const pool = new Pool({ max: 10 });
+ 
+ export interface Db {
+   bookings: Table<Booking>;
++  groups: Table<Group>;
+   payments: Table<Payment>;
+   sailings: Table<Sailing>;
+   timetables: Table<Timetable>;
+@@ -24,6 +26,7 @@ export async function tx<T>(work: (db: Db) => Promise<T>): Promise<T> {
+     await client.query('begin');
+     const result = await work({
+       bookings: table<Booking>('bookings', sql),
++      groups: table<Group>('groups', sql),
+       payments: table<Payment>('payments', sql),
+       sailings: table<Sailing>('sailings', sql),
+       timetables: table<Timetable>('timetables', sql),
+diff --git a/services/api/domain/booking/create-booking.ts b/services/api/domain/booking/create-booking.ts
+index 55b2208..58d3c92 100644
+--- a/services/api/domain/booking/create-booking.ts
++++ b/services/api/domain/booking/create-booking.ts
+@@ -15,6 +15,7 @@ export interface NewBooking {
+   passengers: { name: string; birthYear: number }[];
+   vehicleClass: VehicleClass | null;
+   language: string | null;
++  groupId?: string;
+ }
+ 
+ export async function createBooking(input: NewBooking, db: Db): Promise<Booking> {
+@@ -34,6 +35,7 @@ export async function createBooking(input: NewBooking, db: Db): Promise<Booking>
+       id: randomUUID(),
+       fare: paying.includes(person) ? fare : 0,
+     })),
++    groupId: input.groupId ?? null,
+     vehicleClass: input.vehicleClass,
+     vehicleFare: await vehicleFare(sailing.routeId, input.vehicleClass, today()),
+     fuelSurcharge: await surchargeFor(sailing.routeId, paying.length, today()),
+diff --git a/services/api/domain/booking/group.ts b/services/api/domain/booking/group.ts
+new file mode 100644
+index 0000000..6fe6c75
+--- /dev/null
++++ b/services/api/domain/booking/group.ts
+@@ -0,0 +1,22 @@
++import type { Db } from '../../db';
++import type { Booking } from '../../models/booking';
++
++/** The bookings of a group that still travel. */
++export async function groupBookings(groupId: string, db: Db): Promise<Booking[]> {
++  const all: Booking[] = [];
++  let page: Booking[];
++  do {
++    page = await db.bookings.find({ groupId }, { after: all.at(-1)?.id, lock: true });
++    all.push(...page);
++  } while (page.length === 100);
++  return all.filter((booking) => booking.status === 'open' || booking.status === 'confirmed');
++}
++
++/** Cancels a whole group in one statement. */
++export async function cancelGroup(groupId: string, db: Db): Promise<void> {
++  await db.sql(
++    `update bookings set status = 'cancelled'
++     where group_id = $1 and status in ('open', 'confirmed')`,
++    [groupId],
++  );
++}
+diff --git a/services/api/domain/pricing/group-discount.ts b/services/api/domain/pricing/group-discount.ts
+new file mode 100644
+index 0000000..ff2fba3
+--- /dev/null
++++ b/services/api/domain/pricing/group-discount.ts
+@@ -0,0 +1,6 @@
++/** Percent off for a group: 10 for ten people or more, 15 for thirty or more. */
++export function groupDiscount(paying: number): number {
++  if (paying > 30) return 15;
++  if (paying > 10) return 10;
++  return 0;
++}
+diff --git a/services/api/models/booking.ts b/services/api/models/booking.ts
+index b66b101..dd422f4 100644
+--- a/services/api/models/booking.ts
++++ b/services/api/models/booking.ts
+@@ -16,6 +16,7 @@ export interface Booking {
+   paymentState: 'unpaid' | 'held' | 'paid' | 'refunded';
+   holdId: string | null;
+   passengers: Passenger[];
++  groupId: string | null;
+   vehicleClass: VehicleClass | null;
+   vehicleFare: number;
+   fuelSurcharge: number;
+diff --git a/services/api/models/group.ts b/services/api/models/group.ts
+new file mode 100644
+index 0000000..ac466c1
+--- /dev/null
++++ b/services/api/models/group.ts
+@@ -0,0 +1,6 @@
++/** A coach party or a school, with one booking per family or teacher. All on one sailing. */
++export interface Group {
++  id: string;
++  name: string;
++  sailingId: string;
++}
+diff --git a/services/api/routes/groups.ts b/services/api/routes/groups.ts
+new file mode 100644
+index 0000000..ff886b4
+--- /dev/null
++++ b/services/api/routes/groups.ts
+@@ -0,0 +1,42 @@
++import type { GroupOffer } from '@skerry/contracts';
++import type { FastifyInstance } from 'fastify';
++import { audit } from '../audit';
++import { requireClerk } from '../auth';
++import { tx } from '../db';
++import { cancelGroup, groupBookings } from '../domain/booking/group';
++import { payingPassengers } from '../domain/booking/passengers';
++import { groupDiscount } from '../domain/pricing/group-discount';
++import { enqueue } from '../queue';
++
++export function groupRoutes(app: FastifyInstance): void {
++  app.get('/desk/groups/:id/offer', async (request): Promise<GroupOffer> => {
++    await requireClerk(request);
++    const { id } = request.params as { id: string };
++    const { bookings, sailing } = await tx(async (db) => {
++      const group = await db.groups.get(id);
++      return {
++        bookings: await groupBookings(id, db),
++        sailing: await db.sailings.get(group.sailingId),
++      };
++    });
++    const people = bookings.flatMap((booking) => booking.passengers);
++    const paying = payingPassengers(people, sailing).length;
++    const fareTotal = bookings.reduce((sum, booking) => sum + booking.fareTotal, 0);
++    return { paying, discount: groupDiscount(paying), fareTotal: fareTotal / 100 };
++  });
++
++  app.post('/desk/groups/:id/cancel', async (request) => {
++    const clerk = await requireClerk(request);
++    const { id } = request.params as { id: string };
++    const cancelled = await tx(async (db) => {
++      const bookings = await groupBookings(id, db);
++      const old = bookings.map(({ code, status }) => ({ code, status }));
++      await cancelGroup(id, db);
++      const updated = bookings.map(({ code }) => ({ code, status: 'cancelled' }));
++      await audit(clerk, 'cancel_group', { subject: id, old, new: updated }, db);
++      return bookings;
++    });
++    for (const booking of cancelled) await enqueue('booking-cancelled', { bookingId: booking.id });
++    return { ok: true };
++  });
++}

@@ -1,0 +1,225 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 2a6e817..d4a4672 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,6 +1,7 @@
+ # Changelog
+ 
+ ## Unreleased
++- Desk: a timetable can publish itself at a chosen moment
+ - Desk: a cancelled booking can be found by its number plate
+ 
+ ## 2026-11
+diff --git a/apps/desk/pages/timetables/AI_README.md b/apps/desk/pages/timetables/AI_README.md
+index 9709d52..cca1774 100644
+--- a/apps/desk/pages/timetables/AI_README.md
++++ b/apps/desk/pages/timetables/AI_README.md
+@@ -5,3 +5,4 @@
+ - Seasons may overlap by a week, on purpose
+ - Departure times in the grid are harbour time, `HH:mm`
+ - Copying a timetable leaves out cancelled departures
++- Publishing happens at a minute, not on a day: `publishAt` is typed in a `datetime-local` field and kept in UTC. See `timetables/publish-moment.ts`
+diff --git a/apps/desk/pages/timetables/form/timetable-form.tsx b/apps/desk/pages/timetables/form/timetable-form.tsx
+index 1eccd70..679791d 100644
+--- a/apps/desk/pages/timetables/form/timetable-form.tsx
++++ b/apps/desk/pages/timetables/form/timetable-form.tsx
+@@ -3,16 +3,23 @@ import { useState } from 'react';
+ import { send } from '#desk/shared/api';
+ import { DayInput } from '#desk/shared/day-input';
+ import { ErrorLine } from '#desk/shared/error-line';
++import { inputFromMoment, momentFromInput } from '../publish-moment';
+ 
+ export function TimetableForm({ timetable }: { timetable: TimetableView }) {
+   const [name, setName] = useState(timetable.name);
+   const [firstDay, setFirstDay] = useState(timetable.firstDay);
+   const [lastDay, setLastDay] = useState(timetable.lastDay);
++  const [publishAt, setPublishAt] = useState(inputFromMoment(timetable.publishAt));
+   const [error, setError] = useState<unknown>(null);
+ 
+   const save = () =>
+     send('PUT', `/desk/timetables/${timetable.id}`, { name, firstDay, lastDay }).catch(setError);
+ 
++  const plan = () =>
++    send('PUT', `/desk/timetables/${timetable.id}/publish-at`, {
++      publishAt: momentFromInput(publishAt),
++    }).catch(setError);
++
+   return (
+     <form onSubmit={(event) => event.preventDefault()}>
+       <label>
+@@ -27,8 +34,17 @@ export function TimetableForm({ timetable }: { timetable: TimetableView }) {
+         Last day
+         <DayInput value={lastDay} onChange={setLastDay} />
+       </label>
++      <label>
++        Publish at
++        <input
++          type="datetime-local"
++          value={publishAt}
++          onChange={(event) => setPublishAt(event.target.value)}
++        />
++      </label>
+       <ErrorLine error={error} />
+       <button onClick={save}>Save draft</button>
++      <button onClick={plan}>Plan</button>
+     </form>
+   );
+ }
+diff --git a/apps/desk/pages/timetables/publish-moment.test.ts b/apps/desk/pages/timetables/publish-moment.test.ts
+new file mode 100644
+index 0000000..ba77952
+--- /dev/null
++++ b/apps/desk/pages/timetables/publish-moment.test.ts
+@@ -0,0 +1,13 @@
++import assert from "node:assert";
++import { it } from "node:test";
++import { inputFromMoment, momentFromInput } from "./publish-moment";
++
++it("gives back the moment that was typed", () => {
++  const moment = momentFromInput("2026-12-24T06:30");
++  assert.equal(inputFromMoment(moment), "2026-12-24T06:30");
++});
++
++it("has no moment for an empty field", () => {
++  assert.equal(momentFromInput(""), null);
++  assert.equal(inputFromMoment(null), "");
++});
+diff --git a/apps/desk/pages/timetables/publish-moment.ts b/apps/desk/pages/timetables/publish-moment.ts
+new file mode 100644
+index 0000000..ea291b6
+--- /dev/null
++++ b/apps/desk/pages/timetables/publish-moment.ts
+@@ -0,0 +1,14 @@
++const pad = (n: number) => String(n).padStart(2, '0');
++
++/** What the clerk picked, on the tablet's clock, as a moment in UTC. */
++export function momentFromInput(picked: string): string | null {
++  return picked ? new Date(picked).toISOString() : null;
++}
++
++/** A stored moment the way a datetime-local field wants it. */
++export function inputFromMoment(stored?: string | null): string {
++  if (!stored) return '';
++  const moment = new Date(stored);
++  const day = [moment.getFullYear(), pad(moment.getMonth() + 1), pad(moment.getDate())].join('-');
++  return `${day}T${pad(moment.getHours())}:${pad(moment.getMinutes())}`;
++}
+diff --git a/apps/desk/pages/timetables/timetable-list.tsx b/apps/desk/pages/timetables/timetable-list.tsx
+index 3147b86..a3ac067 100644
+--- a/apps/desk/pages/timetables/timetable-list.tsx
++++ b/apps/desk/pages/timetables/timetable-list.tsx
+@@ -8,7 +8,9 @@ export function TimetableList({ timetables }: { timetables: TimetableView[] }) {
+       row={(timetable) => (
+         <a key={timetable.id} href={`/timetables/${timetable.id}`}>
+           {timetable.name}, revision {timetable.revision}
+-          <span>{timetable.publishedAt ? 'published' : 'draft'}</span>
++          <span>
++            {timetable.publishedAt ? 'published' : timetable.publishAt ? 'planned' : 'draft'}
++          </span>
+         </a>
+       )}
+     />
+diff --git a/db/migrations/0057_timetable_publish_at.down.sql b/db/migrations/0057_timetable_publish_at.down.sql
+new file mode 100644
+index 0000000..168c297
+--- /dev/null
++++ b/db/migrations/0057_timetable_publish_at.down.sql
+@@ -0,0 +1 @@
++alter table timetables drop column publish_at;
+diff --git a/db/migrations/0057_timetable_publish_at.sql b/db/migrations/0057_timetable_publish_at.sql
+new file mode 100644
+index 0000000..6e40989
+--- /dev/null
++++ b/db/migrations/0057_timetable_publish_at.sql
+@@ -0,0 +1 @@
++alter table timetables add column publish_at timestamptz;
+diff --git a/packages/contracts/sailing.ts b/packages/contracts/sailing.ts
+index 35ebe06..c65c3f9 100644
+--- a/packages/contracts/sailing.ts
++++ b/packages/contracts/sailing.ts
+@@ -14,4 +14,6 @@ export interface TimetableView {
+   firstDay: string;
+   lastDay: string;
+   publishedAt: string | null;
++  /** When a draft publishes itself, in UTC. */
++  publishAt?: string | null;
+ }
+diff --git a/services/api/jobs/publish-timetables.ts b/services/api/jobs/publish-timetables.ts
+new file mode 100644
+index 0000000..27dd688
+--- /dev/null
++++ b/services/api/jobs/publish-timetables.ts
+@@ -0,0 +1,13 @@
++import { now } from '../clock';
++import { tx } from '../db';
++
++/** Runs every minute and publishes the drafts whose moment has come. */
++export async function publishTimetables(): Promise<void> {
++  await tx((db) =>
++    db.sql(
++      `update timetables set published_at = $1
++       where published_at is null and publish_at <= $1`,
++      [now()],
++    ),
++  );
++}
+diff --git a/services/api/jobs/schedule.ts b/services/api/jobs/schedule.ts
+index ee10114..cf4b652 100644
+--- a/services/api/jobs/schedule.ts
++++ b/services/api/jobs/schedule.ts
+@@ -1,4 +1,8 @@
+ import { forgetNames } from './forget-names';
++import { publishTimetables } from './publish-timetables';
+ 
+ /** What the job runner calls, with the minutes between two calls. */
+-export const SCHEDULE = [{ every: 1440, run: forgetNames }];
++export const SCHEDULE = [
++  { every: 1440, run: forgetNames },
++  { every: 1, run: publishTimetables },
++];
+diff --git a/services/api/models/timetable.ts b/services/api/models/timetable.ts
+index aab8950..4d95180 100644
+--- a/services/api/models/timetable.ts
++++ b/services/api/models/timetable.ts
+@@ -5,4 +5,6 @@ export interface Timetable {
+   firstDay: string;
+   lastDay: string;
+   publishedAt: string | null;
++  /** When a draft publishes itself. */
++  publishAt: string | null;
+ }
+diff --git a/services/api/routes/timetables.ts b/services/api/routes/timetables.ts
+index 253a7bd..09e8ed5 100644
+--- a/services/api/routes/timetables.ts
++++ b/services/api/routes/timetables.ts
+@@ -13,6 +13,8 @@ const timetableBody = z.object({
+   lastDay: z.string().regex(DAY),
+ });
+ 
++const publishAtBody = z.object({ publishAt: z.string().datetime().nullable() });
++
+ export function timetableRoutes(app: FastifyInstance): void {
+   app.put('/desk/timetables/:id', async (request) => {
+     const clerk = await requireClerk(request);
+@@ -30,4 +32,21 @@ export function timetableRoutes(app: FastifyInstance): void {
+       return timetable;
+     });
+   });
++
++  app.put('/desk/timetables/:id/publish-at', async (request) => {
++    const clerk = await requireClerk(request);
++    const { id } = request.params as { id: string };
++    const { publishAt } = publishAtBody.parse(request.body);
++    return tx(async (db) => {
++      const timetable = await db.timetables.get(id, { lock: true });
++      if (timetable.publishedAt) {
++        throw apiError(422, 'published', 'This timetable is published already');
++      }
++      const old = timetable.publishAt;
++      timetable.publishAt = publishAt;
++      await db.timetables.save(timetable);
++      await audit(clerk, 'plan_timetable', { subject: id, old, new: publishAt }, db);
++      return timetable;
++    });
++  });
+ }

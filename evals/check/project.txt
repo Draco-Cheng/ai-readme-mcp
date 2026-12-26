@@ -1,0 +1,1449 @@
+The invented project every case in cases.mjs starts from. "-- path --" opens a file.
+Keep it invented: no rule text, code or paths from a real private project.
+
+-- package.json --
+{
+  "name": "skerry",
+  "private": true,
+  "workspaces": ["apps/*", "services/*", "packages/*"]
+}
+-- CLAUDE.md --
+# Skerry
+
+Ferry bookings for small island routes.
+
+## Working here
+- Anything a passenger or a clerk will notice gets a line under "Unreleased" in `CHANGELOG.md`, in the same change
+- Do not add npm packages without asking: the gate controller shares the lockfile and has little disk space
+- Keep old JSON fields for one release: desk tablets update late
+-- CHANGELOG.md --
+# Changelog
+
+## Unreleased
+- Desk: a cancelled booking can be found by its number plate
+
+## 2026-11
+- Site: the timetable shows the next three sailings first
+- Desk: corrections to a fare need a reason
+-- AI_README.md --
+# AI_README
+
+Ferry bookings: passenger site, staff desk, API, gate controller. TypeScript, npm workspaces.
+
+## Conventions
+- Money is whole øre in every variable, column and JSON field; no decimals
+- Comments, docs and log lines are in English
+- Prettier: 2 spaces, single quotes, 100 columns
+- Moments are UTC strings ending in `Z`
+- Identify a sailing by `sailingId`, never by vessel and departure time: departures move
+- Types that cross the network live in `packages/contracts` only
+- "Passenger" is a person on a booking, "customer" is whoever paid: often two people
+- No feature flags in the gate controller: it is offline for days
+-- apps/web/AI_README.md --
+# AI_README — apps/web
+
+Passenger site. React, rendered on the server.
+
+## Conventions
+- Fares are shown with `formatFare()` only: it knows which currencies have no decimals
+- No exclamation marks in text for passengers, errors included
+- Text lives in `i18n/<language>.json`; a new key goes into every language file
+- Pages get their data in `loader()`, never in an effect: kiosks run without client JavaScript
+- Links to a sailing are `/s/<sailingId>`; `?departure=` links are on printed posters and keep working
+- A button that charges money is disabled while the request runs
+- No third-party scripts on the payment page
+-- apps/web/i18n/en.json --
+{
+  "chat.title": "Messages about your crossing",
+  "harbour.LYN": "Lyngholm",
+  "harbour.OKS": "Oksvik",
+  "harbour.SKE": "Skerry",
+  "route.from": "From",
+  "route.to": "To"
+}
+-- apps/web/i18n/nb.json --
+{
+  "chat.title": "Meldinger om overfarten",
+  "harbour.LYN": "Lyngholm",
+  "harbour.OKS": "Oksvik",
+  "harbour.SKE": "Skjæret",
+  "route.from": "Fra",
+  "route.to": "Til"
+}
+-- apps/web/i18n/ja.json --
+{
+  "chat.title": "ご乗船に関するお知らせ",
+  "harbour.LYN": "リングホルム",
+  "harbour.OKS": "オクスヴィーク",
+  "harbour.SKE": "シャーレ",
+  "route.from": "出発",
+  "route.to": "到着"
+}
+-- apps/web/shared/AI_README.md --
+# AI_README — web/shared
+
+## Conventions
+- Nothing here imports from `pages/`
+- `Dialog` handles focus by itself; a second focus trap locks the keyboard
+- Icons by name from `icon.tsx`, no inline SVG
+- Components take text as props, they never read i18n themselves
+- No `position: fixed`: the kiosk browser puts it under the keyboard
+-- apps/web/shared/i18n.ts --
+import en from '../i18n/en.json';
+import ja from '../i18n/ja.json';
+import nb from '../i18n/nb.json';
+
+const texts: Record<string, Record<string, string>> = { en, ja, nb };
+
+export function textFor(language: string): (key: string) => string {
+  const table = texts[language] ?? en;
+  return (key) => table[key] ?? key;
+}
+-- apps/web/shared/icon.tsx --
+export function Icon({ name }: { name: string }) {
+  return <i className={`icon icon-${name}`} aria-hidden="true" />;
+}
+-- apps/web/shared/dialog.tsx --
+import type { ReactNode } from 'react';
+
+export function Dialog({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <dialog aria-label={title} open>
+      {children}
+    </dialog>
+  );
+}
+-- apps/web/shared/format-fare.ts --
+const NO_DECIMALS = new Set(['ISK', 'JPY']);
+
+/** Shows an amount in øre (or the smallest unit of another currency). */
+export function formatFare(amount: number, currency = 'NOK'): string {
+  const digits = NO_DECIMALS.has(currency) ? 0 : 2;
+  const value = NO_DECIMALS.has(currency) ? amount : amount / 100;
+  return `${value.toFixed(digits)} ${currency}`;
+}
+-- apps/web/shared/harbour-map.tsx --
+interface HarbourMapProps {
+  harbour: string;
+  zoom?: number;
+  /** Draws from the tiles that ship with the site instead of asking the tile server. */
+  offlineTiles?: boolean;
+}
+
+export function HarbourMap({ harbour, zoom = 12, offlineTiles = false }: HarbourMapProps) {
+  const source = offlineTiles ? '/tiles' : 'https://tiles.example.org';
+  return <canvas data-harbour={harbour} data-zoom={zoom} data-tiles={source} />;
+}
+-- apps/web/shared/chat-text.ts --
+/** Breaks a chat line for the kiosk screen. */
+export function wrapChat(text: string, columns = 40): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    if (line && line.length + word.length + 1 > columns) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = line ? `${line} ${word}` : word;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+-- apps/web/pages/route/route-page.tsx --
+import { HarbourMap } from '../../shared/harbour-map';
+import { textFor } from '../../shared/i18n';
+import { loadRoute } from './load-route';
+
+export const loader = loadRoute;
+
+export function RoutePage({ data }: { data: Awaited<ReturnType<typeof loadRoute>> }) {
+  const t = textFor(data.language);
+  return (
+    <main>
+      <section>
+        <h2>{t('route.from')}</h2>
+        <HarbourMap harbour={data.route.from} />
+      </section>
+      <section>
+        <h2>{t('route.to')}</h2>
+        <HarbourMap harbour={data.route.to} />
+      </section>
+    </main>
+  );
+}
+-- apps/web/pages/route/load-route.ts --
+import type { RouteView } from '@skerry/contracts';
+
+export async function loadRoute(request: { id: string; language: string }) {
+  const route = (await (await fetch(`/api/routes/${request.id}`)).json()) as RouteView;
+  return { route, language: request.language };
+}
+-- apps/web/pages/harbour/harbour-page.tsx --
+import { HarbourMap } from '../../shared/harbour-map';
+import { textFor } from '../../shared/i18n';
+
+export function HarbourPage({ data }: { data: { harbour: string; language: string } }) {
+  const t = textFor(data.language);
+  return (
+    <main>
+      <h1>{t(`harbour.${data.harbour}`)}</h1>
+      <HarbourMap harbour={data.harbour} zoom={15} />
+    </main>
+  );
+}
+-- apps/web/pages/home/home-page.tsx --
+import { HarbourMap } from '../../shared/harbour-map';
+
+export function HomePage({ data }: { data: { nearest: string } }) {
+  return (
+    <main>
+      <HarbourMap harbour={data.nearest} zoom={9} />
+    </main>
+  );
+}
+-- apps/web/pages/chat/chat-page.tsx --
+import type { ChatLine } from '@skerry/contracts';
+import { textFor } from '../../shared/i18n';
+
+export function ChatPage({ data }: { data: { lines: ChatLine[]; language: string } }) {
+  const t = textFor(data.language);
+  return (
+    <main>
+      <h1>{t('chat.title')}</h1>
+      {data.lines.map((line) => (
+        <p key={line.id}>{line.text}</p>
+      ))}
+    </main>
+  );
+}
+-- apps/desk/AI_README.md --
+# AI_README — apps/desk
+
+Staff app. React, on old tablets at the quay.
+
+## Conventions
+- Between folders import through `#desk/...`, do not climb with `../../`: a moved folder kept compiling against the wrong file
+- Days go through `DayInput` and `shared/day.ts`, never `new Date(text)` or `toISOString()`: the day slips near midnight
+- Lists that can pass 200 rows use `LongList`, the tablets freeze otherwise
+- A change to a fare asks the clerk for a reason and sends it as `reason`
+- Desk text is English only and written inline, no i18n files here
+- Show the API's error `code` next to the message: clerks read it out on the phone
+- Colours only from `shared/tokens.css`, checked for direct sunlight
+- Every dialog closes with Escape: some tablets have a keyboard and no mouse
+-- apps/desk/shared/tokens.css --
+:root {
+  --ink: #10222e;
+  --paper: #ffffff;
+  --warn: #b3261e;
+}
+-- apps/desk/shared/api.ts --
+export class DeskApiError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const response = await fetch(`/api${path}`, { method, body: JSON.stringify(body) });
+  const json = await response.json();
+  if (!response.ok) throw new DeskApiError(json.code, json.message);
+  return json as T;
+}
+-- apps/desk/shared/error-line.tsx --
+import { DeskApiError } from './api';
+
+/** The message with its code in front, so a clerk can read both out. */
+export function ErrorLine({ error }: { error: unknown }) {
+  if (!error) return null;
+  const code = error instanceof DeskApiError ? `${error.code}: ` : '';
+  return <p className="error">{code + (error as Error).message}</p>;
+}
+-- apps/desk/shared/dialog.tsx --
+import { useEffect, type ReactNode } from 'react';
+
+interface DialogProps {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}
+
+/** Closes with Escape and with the button. */
+export function Dialog({ title, onClose, children }: DialogProps) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <section role="dialog" aria-label={title}>
+      <h2>{title}</h2>
+      {children}
+      <button onClick={onClose}>Close</button>
+    </section>
+  );
+}
+-- apps/desk/shared/day.ts --
+/** A calendar day without a time: 'YYYY-MM-DD'. */
+export type Day = string;
+
+export function addDays(day: Day, count: number): Day {
+  const [year, month, date] = day.split('-').map(Number);
+  const moved = new Date(Date.UTC(year, month - 1, date + count));
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${moved.getUTCFullYear()}-${pad(moved.getUTCMonth() + 1)}-${pad(moved.getUTCDate())}`;
+}
+-- apps/desk/shared/day-input.tsx --
+import type { Day } from './day';
+
+export function DayInput({ value, onChange }: { value: Day; onChange: (day: Day) => void }) {
+  return <input type="date" value={value} onChange={(event) => onChange(event.target.value)} />;
+}
+-- apps/desk/shared/long-list.tsx --
+import type { ReactNode } from 'react';
+
+/** Draws only the rows on the screen. */
+export function LongList<T>({ rows, row }: { rows: T[]; row: (item: T) => ReactNode }) {
+  return <div className="long-list">{rows.slice(0, 60).map(row)}</div>;
+}
+-- apps/desk/pages/bookings/AI_README.md --
+# AI_README — desk/bookings
+
+## Conventions
+- Search finds booking codes, names and plates, never e-mail addresses (privacy)
+- A cancelled booking stays in the list, greyed: clerks look for it when the passenger shows up anyway
+- Names are shown exactly as typed, no capitalising
+- After a write the page loads the booking again; it does not patch what is on the screen
+-- apps/desk/pages/bookings/booking-detail.tsx --
+import type { BookingView } from '@skerry/contracts';
+import { useState } from 'react';
+import { send } from '#desk/shared/api';
+import { Dialog } from '#desk/shared/dialog';
+import { ErrorLine } from '#desk/shared/error-line';
+import { kroner } from './kroner';
+
+export function BookingDetail({ booking, reload }: { booking: BookingView; reload: () => void }) {
+  const [correcting, setCorrecting] = useState(false);
+  const title = "Booking " + booking.code;
+  const state = booking.status === "cancelled" ? "cancelled, do not board" : booking.status;
+
+  return (
+    <main className={booking.status === "cancelled" ? "greyed" : ""}>
+      <h1>{title}</h1>
+      <p>{state}</p>
+      <ul>
+        {booking.passengers.map((passenger) => (
+          <li key={passenger.id}>{passenger.name}</li>
+        ))}
+      </ul>
+      <p>
+        Fare {kroner(booking.fareTotal)}, fuel {kroner(booking.fuelSurcharge)}
+      </p>
+      <button onClick={() => setCorrecting(true)}>Correct the fare</button>
+      {correcting && (
+        <CorrectFare
+          booking={booking}
+          onClose={() => setCorrecting(false)}
+          onDone={() => {
+            setCorrecting(false);
+            reload();
+          }}
+        />
+      )}
+    </main>
+  );
+}
+
+interface CorrectFareProps {
+  booking: BookingView;
+  onClose: () => void;
+  onDone: () => void;
+}
+
+function CorrectFare({ booking, onClose, onDone }: CorrectFareProps) {
+  const [amount, setAmount] = useState(0);
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<unknown>(null);
+
+  const save = () =>
+    send('POST', `/desk/bookings/${booking.id}/adjustment`, { amount, reason })
+      .then(onDone)
+      .catch(setError);
+
+  return (
+    <Dialog title="Correct the fare" onClose={onClose}>
+      <label>
+        Øre
+        <input type="number" onChange={(event) => setAmount(event.target.valueAsNumber)} />
+      </label>
+      <label>
+        Reason
+        <input value={reason} onChange={(event) => setReason(event.target.value)} />
+      </label>
+      <ErrorLine error={error} />
+      <button disabled={reason.length < 3} onClick={save}>
+        Save
+      </button>
+    </Dialog>
+  );
+}
+-- apps/desk/pages/bookings/kroner.ts --
+/** For the screen only: 12950 becomes '129,50 kr'. */
+export function kroner(amount: number): string {
+  return `${(amount / 100).toFixed(2).replace('.', ',')} kr`;
+}
+-- apps/desk/pages/timetables/AI_README.md --
+# AI_README — desk/timetables
+
+## Conventions
+- A published timetable is never edited: a change makes a new revision, posters print its number
+- Seasons may overlap by a week, on purpose
+- Departure times in the grid are harbour time, `HH:mm`
+- Copying a timetable leaves out cancelled departures
+-- apps/desk/pages/timetables/timetable-list.tsx --
+import type { TimetableView } from '@skerry/contracts';
+import { LongList } from '#desk/shared/long-list';
+
+export function TimetableList({ timetables }: { timetables: TimetableView[] }) {
+  return (
+    <LongList
+      rows={timetables}
+      row={(timetable) => (
+        <a key={timetable.id} href={`/timetables/${timetable.id}`}>
+          {timetable.name}, revision {timetable.revision}
+          <span>{timetable.publishedAt ? 'published' : 'draft'}</span>
+        </a>
+      )}
+    />
+  );
+}
+-- apps/desk/pages/timetables/form/timetable-form.tsx --
+import type { TimetableView } from '@skerry/contracts';
+import { useState } from 'react';
+import { send } from '#desk/shared/api';
+import { DayInput } from '#desk/shared/day-input';
+import { ErrorLine } from '#desk/shared/error-line';
+
+export function TimetableForm({ timetable }: { timetable: TimetableView }) {
+  const [name, setName] = useState(timetable.name);
+  const [firstDay, setFirstDay] = useState(timetable.firstDay);
+  const [lastDay, setLastDay] = useState(timetable.lastDay);
+  const [error, setError] = useState<unknown>(null);
+
+  const save = () =>
+    send('PUT', `/desk/timetables/${timetable.id}`, { name, firstDay, lastDay }).catch(setError);
+
+  return (
+    <form onSubmit={(event) => event.preventDefault()}>
+      <label>
+        Name
+        <input value={name} onChange={(event) => setName(event.target.value)} />
+      </label>
+      <label>
+        First day
+        <DayInput value={firstDay} onChange={setFirstDay} />
+      </label>
+      <label>
+        Last day
+        <DayInput value={lastDay} onChange={setLastDay} />
+      </label>
+      <ErrorLine error={error} />
+      <button onClick={save}>Save draft</button>
+    </form>
+  );
+}
+-- packages/contracts/AI_README.md --
+# AI_README — packages/contracts
+
+## Conventions
+- Types and constants only, no functions: the gate build strips them
+- A new field on an existing type is optional for one release, then required
+- A harbour in `harbours.ts` needs its name in `apps/web/i18n/`, as `harbour.<code>`, in every language
+-- packages/contracts/index.ts --
+export * from './booking';
+export * from './harbours';
+export * from './sailing';
+export * from './vehicle-classes';
+-- packages/contracts/vehicle-classes.ts --
+/** In the order the deck is loaded. */
+export const VEHICLE_CLASSES = ['lorry', 'van', 'car', 'motorbike', 'bicycle'] as const;
+
+export type VehicleClass = (typeof VEHICLE_CLASSES)[number];
+-- packages/contracts/harbours.ts --
+export const HARBOURS = ['LYN', 'OKS', 'SKE'] as const;
+
+export type Harbour = (typeof HARBOURS)[number];
+-- packages/contracts/booking.ts --
+import type { VehicleClass } from './vehicle-classes';
+
+export interface PassengerView {
+  id: string;
+  name: string;
+  birthYear: number;
+}
+
+export interface BookingView {
+  id: string;
+  code: string;
+  sailingId: string;
+  status: 'open' | 'confirmed' | 'boarded' | 'cancelled';
+  paymentState: 'unpaid' | 'held' | 'paid' | 'refunded';
+  passengers: PassengerView[];
+  vehicleClass: VehicleClass | null;
+  fareTotal: number;
+  fuelSurcharge: number;
+  deskAdjustment: number;
+}
+
+export interface ChatLine {
+  id: string;
+  text: string;
+}
+-- packages/contracts/sailing.ts --
+import type { Harbour } from './harbours';
+
+export interface RouteView {
+  id: string;
+  from: Harbour;
+  to: Harbour;
+}
+
+export interface TimetableView {
+  id: string;
+  name: string;
+  revision: number;
+  /** Days, 'YYYY-MM-DD'. */
+  firstDay: string;
+  lastDay: string;
+  publishedAt: string | null;
+}
+-- services/gate/AI_README.md --
+# AI_README — services/gate
+
+Controls the barriers. Runs on a small box in each harbour.
+
+## Conventions
+- `classes.toml` repeats `packages/contracts/vehicle-classes.ts`: change both, the barrier stays shut for a class it does not know
+- Offline is normal: every file it needs is on the box
+- Logs rotate at 5 MB: a full disk once opened all barriers
+-- services/gate/classes.toml --
+# Longest vehicle per class in cm, and the lane it waits in.
+[lorry]
+length = 1650
+lane = "east"
+
+[van]
+length = 700
+lane = "east"
+
+[car]
+length = 550
+lane = "west"
+
+[motorbike]
+length = 260
+lane = "west"
+
+[bicycle]
+length = 200
+lane = "foot"
+-- db/AI_README.md --
+# AI_README — db
+
+## Conventions
+- `NNNN_name.sql` always comes with `NNNN_name.down.sql`: the deploy stops without it
+- New columns on `bookings` are nullable and filled by a job: a default rewrites the table and blocks boarding
+- A column is renamed over two releases, never in one
+- Money columns are `bigint`, in øre
+- Indexes are created `concurrently`, in a file of their own
+-- db/migrations/0056_chat_language.sql --
+alter table bookings add column chat_language text;
+-- db/migrations/0056_chat_language.down.sql --
+alter table bookings drop column chat_language;
+-- services/api/AI_README.md --
+# AI_README — services/api
+
+Fastify and Postgres.
+
+## Conventions
+- A request body is parsed with a zod schema in the route; `domain/` only sees parsed data
+- Errors leave through `apiError(status, code, message)`; a `code` is never renamed, partners match on it
+- Staff routes start with `/desk` and call `requireClerk()` first
+- Every staff write calls `audit()` with the old and the new value
+- Rows that will change are read with `lock: true`
+- Slow work goes to `enqueue()`, after the commit; a handler never waits for mail or print
+- Two versions run side by side during a deploy: no state in memory
+- Log booking codes, never names or plates
+-- services/api/app.ts --
+import Fastify from 'fastify';
+import { ZodError } from 'zod';
+import { ApiError } from './errors';
+import { bookingRoutes } from './routes/bookings';
+import { chatRoutes } from './routes/chat';
+import { paymentRoutes } from './routes/payments';
+import { sailingRoutes } from './routes/sailings';
+import { timetableRoutes } from './routes/timetables';
+import { webhookRoutes } from './routes/webhooks';
+
+export function buildApp() {
+  const app = Fastify();
+  app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof ApiError) {
+      return reply.code(error.status).send({ code: error.code, message: error.message });
+    }
+    if (error instanceof ZodError) {
+      return reply.code(422).send({ code: 'bad_input', message: error.message });
+    }
+    return reply.code(500).send({ code: 'internal', message: 'Something went wrong' });
+  });
+  bookingRoutes(app);
+  chatRoutes(app);
+  paymentRoutes(app);
+  sailingRoutes(app);
+  timetableRoutes(app);
+  webhookRoutes(app);
+  return app;
+}
+-- services/api/clock.ts --
+export const HARBOUR_ZONE = 'Europe/Oslo';
+
+/** Today at the harbour, 'YYYY-MM-DD'. */
+export function today(): string {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: HARBOUR_ZONE }).format(new Date());
+}
+
+/** The current moment in UTC. */
+export function now(): string {
+  return new Date().toISOString();
+}
+
+/** A moment as the clock on the quay shows it, 'HH:mm'. */
+export function harbourTime(moment: string): string {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: HARBOUR_ZONE, timeStyle: 'short' }).format(
+    new Date(moment),
+  );
+}
+-- services/api/errors.ts --
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export function apiError(status: number, code: string, message: string): ApiError {
+  return new ApiError(status, code, message);
+}
+-- services/api/auth.ts --
+import type { FastifyRequest } from 'fastify';
+import { apiError } from './errors';
+
+export interface Clerk {
+  id: string;
+  harbour: string;
+}
+
+export async function requireClerk(request: FastifyRequest): Promise<Clerk> {
+  const clerk = (request as { clerk?: Clerk }).clerk;
+  if (!clerk) throw apiError(401, 'no_clerk', 'Sign in at the desk first');
+  return clerk;
+}
+-- services/api/audit.ts --
+import type { Clerk } from './auth';
+import type { Db } from './db';
+
+export interface AuditEntry {
+  subject: string;
+  reason?: string;
+  old: unknown;
+  new: unknown;
+}
+
+export async function audit(clerk: Clerk, action: string, entry: AuditEntry, db: Db) {
+  await db.sql('insert into audit (clerk_id, action, entry) values ($1, $2, $3)', [
+    clerk.id,
+    action,
+    entry,
+  ]);
+}
+-- services/api/queue.ts --
+import { pool } from './db';
+
+/** Hands work to the job runner. Call it after `tx()` has returned. */
+export async function enqueue(job: string, payload: object): Promise<void> {
+  await pool.query('insert into jobs (name, payload) values ($1, $2)', [job, payload]);
+}
+-- services/api/db.ts --
+import { Pool } from 'pg';
+import type { Booking } from './models/booking';
+import type { Payment } from './models/payment';
+import type { Sailing } from './models/sailing';
+import type { Timetable } from './models/timetable';
+import { table, type Table } from './table';
+
+export const pool = new Pool({ max: 10 });
+
+export interface Db {
+  bookings: Table<Booking>;
+  payments: Table<Payment>;
+  sailings: Table<Sailing>;
+  timetables: Table<Timetable>;
+  sql(text: string, values?: unknown[]): Promise<Record<string, unknown>[]>;
+}
+
+/** Runs `work` in one transaction: commits when it returns, rolls back when it throws. */
+export async function tx<T>(work: (db: Db) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  const sql = async (text: string, values: unknown[] = []) =>
+    (await client.query(text, values)).rows;
+  try {
+    await client.query('begin');
+    const result = await work({
+      bookings: table<Booking>('bookings', sql),
+      payments: table<Payment>('payments', sql),
+      sailings: table<Sailing>('sailings', sql),
+      timetables: table<Timetable>('timetables', sql),
+      sql,
+    });
+    await client.query('commit');
+    return result;
+  } catch (error) {
+    await client.query('rollback');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+-- services/api/table.ts --
+type Sql = (text: string, values?: unknown[]) => Promise<Record<string, unknown>[]>;
+
+export interface Table<Row> {
+  get(id: string, options?: { lock?: boolean }): Promise<Row>;
+  /** At most 100 rows, ordered by id. Pass the last id as `after` for the next ones. */
+  find(where: Partial<Row>, options?: { after?: string; lock?: boolean }): Promise<Row[]>;
+  insert(row: Row): Promise<Row>;
+  save(row: Row): Promise<void>;
+}
+
+const toColumn = (key: string) => key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+const toKey = (column: string) => column.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+
+function toRow<Row>(record: Record<string, unknown>): Row {
+  return Object.fromEntries(Object.entries(record).map(([k, v]) => [toKey(k), v])) as Row;
+}
+
+export function table<Row extends object>(name: string, sql: Sql): Table<Row> {
+  return {
+    async get(id, { lock = false } = {}) {
+      const rows = await sql(`select * from ${name} where id = $1 ${lock ? 'for update' : ''}`, [
+        id,
+      ]);
+      return toRow<Row>(rows[0] ?? {});
+    },
+    async find(where, { after = '', lock = false } = {}) {
+      const filter = Object.keys(where).map((key, i) => `${toColumn(key)} = $${i + 2} and`);
+      const rows = await sql(
+        `select * from ${name} where ${filter.join(' ')} id > $1
+         order by id limit 100 ${lock ? 'for update' : ''}`,
+        [after, ...Object.values(where)],
+      );
+      return rows.map((record) => toRow<Row>(record));
+    },
+    async insert(row) {
+      const columns = Object.keys(row).map(toColumn);
+      const slots = columns.map((_, i) => `$${i + 1}`);
+      await sql(`insert into ${name} (${columns}) values (${slots})`, Object.values(row));
+      return row;
+    },
+    async save(row) {
+      const [id, ...rest] = Object.keys(row);
+      const set = rest.map((key, i) => `${toColumn(key)} = $${i + 2}`);
+      await sql(`update ${name} set ${set} where ${id} = $1`, Object.values(row));
+    },
+  };
+}
+-- services/api/jobs/schedule.ts --
+import { forgetNames } from './forget-names';
+
+/** What the job runner calls, with the minutes between two calls. */
+export const SCHEDULE = [{ every: 1440, run: forgetNames }];
+-- services/api/jobs/forget-names.ts --
+import { tx } from '../db';
+
+/** Passengers are deleted 90 days after their crossing. */
+export async function forgetNames(): Promise<void> {
+  await tx((db) =>
+    db.sql(
+      `update bookings set passengers = '[]' from sailings
+       where sailings.id = bookings.sailing_id
+         and sailings.departs_at < now() - interval '90 days'`,
+    ),
+  );
+}
+-- services/api/models/AI_README.md --
+# AI_README — api/models
+
+## Conventions
+- `Booking.fuelSurcharge` is set when the booking is made and never changes after that; corrections go to `Booking.deskAdjustment`
+- `Sailing.cancelledAt` instead of deleting: tickets point at the row
+- `Booking.code` is unique per year, not forever
+- New states are text with a check constraint, no Postgres enums
+- `Passenger.birthYear`, not a birth date: we may not keep more
+-- services/api/models/booking.ts --
+import type { VehicleClass } from '@skerry/contracts';
+
+export interface Passenger {
+  id: string;
+  name: string;
+  birthYear: number;
+  /** What this passenger paid without fuel, fixed when they were added. */
+  fare: number;
+}
+
+export interface Booking {
+  id: string;
+  code: string;
+  sailingId: string;
+  status: 'open' | 'confirmed' | 'boarded' | 'cancelled';
+  paymentState: 'unpaid' | 'held' | 'paid' | 'refunded';
+  holdId: string | null;
+  passengers: Passenger[];
+  vehicleClass: VehicleClass | null;
+  vehicleFare: number;
+  fuelSurcharge: number;
+  deskAdjustment: number;
+  fareTotal: number;
+  /** From the account. */
+  language: string | null;
+  /** Language of the greeting. Empty until the passenger opens the chat. */
+  chatLanguage: string | null;
+  createdAt: string;
+}
+-- services/api/models/payment.ts --
+export interface Payment {
+  id: string;
+  bookingId: string;
+  method: 'card' | 'gift_card';
+  amount: number;
+  createdAt: string;
+}
+-- services/api/models/sailing.ts --
+export interface Sailing {
+  id: string;
+  routeId: string;
+  vessel: string;
+  departsAt: string;
+  lifeboatSeats: number;
+  cancelledAt: string | null;
+}
+-- services/api/models/timetable.ts --
+export interface Timetable {
+  id: string;
+  name: string;
+  revision: number;
+  firstDay: string;
+  lastDay: string;
+  publishedAt: string | null;
+}
+-- services/api/domain/booking/AI_README.md --
+# AI_README — domain/booking
+
+## Conventions
+- `status` changes through `transition()` only, bulk jobs too: it writes the history and frees deck space
+- Children under 4 are free but count for the lifeboats: `souls()` for safety, `payingPassengers()` for fares
+- Passengers and vehicles can change until 60 minutes before departure, `assertChangeable()` checks it; cancelling has no limit
+- `createBooking()` serves the site, the desk and the partner import: nothing interactive in it
+- Deck space is held per vehicle class: release the old class before taking the new one
+-- services/api/domain/booking/passengers.ts --
+import type { Sailing } from '../../models/sailing';
+
+const FREE_UNDER = 4;
+
+/** Everybody on board, for the lifeboats. */
+export function souls(people: unknown[]): number {
+  return people.length;
+}
+
+/** Those who pay a fare on this sailing. */
+export function payingPassengers<P extends { birthYear: number }>(
+  people: P[],
+  sailing: Sailing,
+): P[] {
+  const year = Number(sailing.departsAt.slice(0, 4));
+  return people.filter((person) => year - person.birthYear >= FREE_UNDER);
+}
+-- services/api/domain/booking/changeable.ts --
+import { apiError } from '../../errors';
+import type { Sailing } from '../../models/sailing';
+
+const CLOSES_BEFORE_MS = 60 * 60 * 1000;
+
+export function assertChangeable(sailing: Sailing, moment: string): void {
+  if (Date.parse(sailing.departsAt) - Date.parse(moment) < CLOSES_BEFORE_MS) {
+    throw apiError(422, 'changes_closed', 'Changes close 60 minutes before departure');
+  }
+}
+-- services/api/domain/booking/lifeboat.ts --
+import type { Db } from '../../db';
+import { apiError } from '../../errors';
+import type { Sailing } from '../../models/sailing';
+
+/** Refuses `extra` people when the lifeboats are full. Lock the sailing first. */
+export async function assertLifeboatSeats(sailing: Sailing, extra: number, db: Db): Promise<void> {
+  const [row] = await db.sql(
+    `select coalesce(sum(jsonb_array_length(passengers)), 0) as taken
+     from bookings where sailing_id = $1 and status <> 'cancelled'`,
+    [sailing.id],
+  );
+  if (Number(row?.taken) + extra > sailing.lifeboatSeats) {
+    throw apiError(422, 'lifeboats_full', 'This sailing has no lifeboat seats left');
+  }
+}
+-- services/api/domain/booking/transition.ts --
+import { now } from '../../clock';
+import type { Db } from '../../db';
+import type { Booking } from '../../models/booking';
+import { releaseDeckSpace } from './deck-space';
+
+/** The only way to change a booking's status. */
+export async function transition(booking: Booking, to: Booking['status'], db: Db): Promise<void> {
+  const from = booking.status;
+  if (from === to) return;
+  booking.status = to;
+  if (to === 'cancelled') await releaseDeckSpace(booking, db);
+  await db.sql('insert into booking_history (booking_id, old, new, at) values ($1, $2, $3, $4)', [
+    booking.id,
+    from,
+    to,
+    now(),
+  ]);
+  await db.bookings.save(booking);
+}
+-- services/api/domain/booking/deck-space.ts --
+import type { Db } from '../../db';
+import type { Booking } from '../../models/booking';
+
+export async function holdDeckSpace(booking: Booking, db: Db): Promise<void> {
+  if (!booking.vehicleClass) return;
+  await db.sql('insert into deck_space (booking_id, sailing_id, class) values ($1, $2, $3)', [
+    booking.id,
+    booking.sailingId,
+    booking.vehicleClass,
+  ]);
+}
+
+export async function releaseDeckSpace(booking: Booking, db: Db): Promise<void> {
+  await db.sql('delete from deck_space where booking_id = $1', [booking.id]);
+}
+-- services/api/domain/booking/create-booking.ts --
+import { randomUUID } from 'node:crypto';
+import type { VehicleClass } from '@skerry/contracts';
+import { now, today } from '../../clock';
+import type { Db } from '../../db';
+import type { Booking } from '../../models/booking';
+import { passengerFare, sumFare, vehicleFare } from '../pricing/fare';
+import { surchargeFor } from '../pricing/surcharge';
+import { bookingCode } from './booking-code';
+import { holdDeckSpace } from './deck-space';
+import { assertLifeboatSeats } from './lifeboat';
+import { payingPassengers, souls } from './passengers';
+
+export interface NewBooking {
+  sailingId: string;
+  passengers: { name: string; birthYear: number }[];
+  vehicleClass: VehicleClass | null;
+  language: string | null;
+}
+
+export async function createBooking(input: NewBooking, db: Db): Promise<Booking> {
+  const sailing = await db.sailings.get(input.sailingId, { lock: true });
+  await assertLifeboatSeats(sailing, souls(input.passengers), db);
+  const paying = payingPassengers(input.passengers, sailing);
+  const fare = await passengerFare(sailing.routeId, today());
+  const booking: Booking = {
+    id: randomUUID(),
+    code: await bookingCode(db),
+    sailingId: sailing.id,
+    status: 'open',
+    paymentState: 'unpaid',
+    holdId: null,
+    passengers: input.passengers.map((person) => ({
+      ...person,
+      id: randomUUID(),
+      fare: paying.includes(person) ? fare : 0,
+    })),
+    vehicleClass: input.vehicleClass,
+    vehicleFare: await vehicleFare(sailing.routeId, input.vehicleClass, today()),
+    fuelSurcharge: await surchargeFor(sailing.routeId, paying.length, today()),
+    deskAdjustment: 0,
+    fareTotal: 0,
+    language: input.language,
+    chatLanguage: null,
+    createdAt: now(),
+  };
+  booking.fareTotal = sumFare(booking);
+  await holdDeckSpace(booking, db);
+  return db.bookings.insert(booking);
+}
+-- services/api/domain/booking/booking-code.ts --
+import { randomBytes } from 'node:crypto';
+import type { Db } from '../../db';
+
+/** Six letters and digits, unique among this year's bookings. */
+export async function bookingCode(db: Db): Promise<string> {
+  const code = randomBytes(4).toString('hex').slice(0, 6).toUpperCase();
+  const taken = await db.sql('select 1 from bookings_this_year where code = $1', [code]);
+  return taken.length ? bookingCode(db) : code;
+}
+-- services/api/domain/pricing/AI_README.md --
+# AI_README — domain/pricing
+
+## Conventions
+- Rates come from `rateAt(routeId, day)`, never from the table: two price lists overlap in spring
+- Round once, at the end, with `roundFare()`: rounding per passenger loses money on groups
+- Discounts are percent as whole numbers (15, not 0.15)
+- Island residents pay half; the register is checked at boarding, not here
+-- services/api/domain/pricing/rates.ts --
+import { pool } from '../../db';
+
+export interface Rate {
+  passenger: number;
+  fuelPerPassenger: number;
+  vehicles: Record<string, number>;
+}
+
+/** The price list in force on that day. The newer one wins while two overlap. */
+export async function rateAt(routeId: string, day: string): Promise<Rate> {
+  const { rows } = await pool.query(
+    `select rate from rates where route_id = $1 and first_day <= $2 and last_day >= $2
+     order by first_day desc limit 1`,
+    [routeId, day],
+  );
+  return rows[0].rate as Rate;
+}
+-- services/api/domain/pricing/fare.ts --
+import type { Booking } from '../../models/booking';
+import { rateAt } from './rates';
+
+export async function passengerFare(routeId: string, day: string): Promise<number> {
+  return (await rateAt(routeId, day)).passenger;
+}
+
+export async function vehicleFare(
+  routeId: string,
+  vehicleClass: string | null,
+  day: string,
+): Promise<number> {
+  if (!vehicleClass) return 0;
+  return (await rateAt(routeId, day)).vehicles[vehicleClass] ?? 0;
+}
+
+/** Whole kroner, still in øre. */
+export function roundFare(amount: number): number {
+  return Math.round(amount / 100) * 100;
+}
+
+export function sumFare(booking: Booking): number {
+  const people = booking.passengers.reduce((sum, passenger) => sum + passenger.fare, 0);
+  return roundFare(people + booking.vehicleFare + booking.fuelSurcharge + booking.deskAdjustment);
+}
+-- services/api/domain/pricing/surcharge.ts --
+import { rateAt } from './rates';
+
+/** Fuel surcharge for a whole booking. */
+export async function surchargeFor(
+  routeId: string,
+  passengers: number,
+  day: string,
+): Promise<number> {
+  return (await rateAt(routeId, day)).fuelPerPassenger * passengers;
+}
+-- services/api/domain/payments/AI_README.md --
+# AI_README — domain/payments
+
+## Conventions
+- Starting another way to pay voids the open card hold first, with `voidCardHold()`: the bank blocks the money twice otherwise
+- The provider sends amounts as text in kroner: `fromProvider()`, never `Number()`
+- A refund is its own row with a negative amount; the paid row stays as it is
+- Gift cards are used up before a card is charged
+- Receipt numbers have no gaps and are never used again (tax office)
+-- services/api/domain/payments/provider.ts --
+export interface Provider {
+  voidHold(holdId: string): Promise<void>;
+  captureHold(holdId: string, amount: number): Promise<void>;
+}
+
+export const provider: Provider = {
+  async voidHold(holdId) {
+    await fetch(`https://pay.example.org/holds/${holdId}`, { method: 'DELETE' });
+  },
+  async captureHold(holdId, amount) {
+    await fetch(`https://pay.example.org/holds/${holdId}/capture`, {
+      method: 'POST',
+      body: JSON.stringify({
+        amount: `${Math.floor(amount / 100)}.${String(amount % 100).padStart(2, '0')}`,
+      }),
+    });
+  },
+};
+
+/** '129.50' becomes 12950. */
+export function fromProvider(text: string): number {
+  const [kroner = '0', rest = ''] = text.split('.');
+  return parseInt(kroner, 10) * 100 + parseInt(rest.padEnd(2, '0'), 10);
+}
+-- services/api/domain/payments/card-hold.ts --
+import type { Db } from '../../db';
+import type { Booking } from '../../models/booking';
+import { provider } from './provider';
+
+/** Gives the blocked money back to the customer. The provider cannot undo it. */
+export async function voidCardHold(booking: Booking, db: Db): Promise<void> {
+  if (!booking.holdId) return;
+  await provider.voidHold(booking.holdId);
+  booking.holdId = null;
+  booking.paymentState = 'unpaid';
+  await db.bookings.save(booking);
+}
+-- services/api/domain/payments/gift-card.ts --
+import { randomUUID } from 'node:crypto';
+import { now } from '../../clock';
+import type { Db } from '../../db';
+import { apiError } from '../../errors';
+import type { Booking } from '../../models/booking';
+import { voidCardHold } from './card-hold';
+
+/** Pays the whole fare with a gift card. */
+export async function payWithGiftCard(booking: Booking, card: string, db: Db): Promise<void> {
+  await voidCardHold(booking, db);
+  const [row] = await db.sql('select balance from gift_cards where code = $1 for update', [card]);
+  if (!row || Number(row.balance) < booking.fareTotal) {
+    throw apiError(422, 'gift_card_too_low', 'The gift card does not cover the fare');
+  }
+  await db.sql('update gift_cards set balance = balance - $1 where code = $2', [
+    booking.fareTotal,
+    card,
+  ]);
+  await db.payments.insert({
+    id: randomUUID(),
+    bookingId: booking.id,
+    method: 'gift_card',
+    amount: booking.fareTotal,
+    createdAt: now(),
+  });
+}
+-- services/api/domain/notify/AI_README.md --
+# AI_README — domain/notify
+
+## Conventions
+- The greeting in the booking chat follows the language of the page the passenger is on; the saved language is only the fallback
+- One function per message in `messages.ts`, no text in routes
+- Nothing is sent between 22:00 and 07:00 harbour time except delays and cancellations. See `domain/notify/quiet-hours.ts`
+- Phone numbers carry their country code, do not guess it from the language
+- SMS is 160 characters: `ø` and `å` fit, curly quotes and arrows do not
+-- services/api/domain/notify/quiet-hours.ts --
+import { harbourTime } from '../../clock';
+
+/** True when only delays and cancellations may be sent. */
+export function isQuiet(moment: string): boolean {
+  const time = harbourTime(moment);
+  return time >= '22:00' || time < '07:00';
+}
+-- services/api/domain/notify/language.ts --
+const KNOWN = ['en', 'nb', 'ja'] as const;
+
+export type Language = (typeof KNOWN)[number];
+
+/** The first wanted language we have texts for, else English. */
+export function pickLanguage(...wanted: (string | null)[]): Language {
+  for (const language of wanted) {
+    const known = KNOWN.find((code) => code === language);
+    if (known) return known;
+  }
+  return 'en';
+}
+-- services/api/domain/notify/messages.ts --
+import type { Booking } from '../../models/booking';
+import { pickLanguage } from './language';
+
+/** First line of the booking chat, written when the passenger opens it. */
+export function greeting(booking: Booking, pageLanguage: string): string {
+  const texts = {
+    en: `Welcome aboard. Your booking is ${booking.code}.`,
+    nb: `Velkommen om bord. Bestillingen din er ${booking.code}.`,
+    ja: `ご乗船ありがとうございます。予約番号は${booking.code}です。`,
+  };
+  return texts[pickLanguage(pageLanguage, booking.language)];
+}
+
+export function cancelled(booking: Booking, language: string | null): string {
+  const texts = {
+    en: `Booking ${booking.code} is cancelled.`,
+    nb: `Bestilling ${booking.code} er avbestilt.`,
+    ja: `予約${booking.code}はキャンセルされました。`,
+  };
+  return texts[pickLanguage(language)];
+}
+-- services/api/routes/AI_README.md --
+# AI_README — api/routes
+
+## Bookings
+- Fuel surcharge is worked out once, by `surchargeFor()`, and is part of `fareTotal`
+- `PATCH /bookings/:id` is for contact data; whatever moves money has its own route
+- Lists are paged with `after`, not with page numbers
+- Booking codes are compared without case
+
+## Payments
+- 409 means "the fare changed, show the new one" and the site tries again; wrong input is 422
+- Webhooks answer 200 for events we ignore: the provider gives up after three errors
+- The provider sends the same event more than once: check `eventId` before doing anything
+-- services/api/routes/views.ts --
+import type { BookingView } from '@skerry/contracts';
+import type { Booking } from '../models/booking';
+
+/** What leaves the API. The account's language and the hold stay inside. */
+export function toView(booking: Booking): BookingView {
+  return {
+    id: booking.id,
+    code: booking.code,
+    sailingId: booking.sailingId,
+    status: booking.status,
+    paymentState: booking.paymentState,
+    passengers: booking.passengers.map(({ id, name, birthYear }) => ({ id, name, birthYear })),
+    vehicleClass: booking.vehicleClass,
+    fareTotal: booking.fareTotal,
+    fuelSurcharge: booking.fuelSurcharge,
+    deskAdjustment: booking.deskAdjustment,
+  };
+}
+-- services/api/routes/bookings.ts --
+import { VEHICLE_CLASSES } from '@skerry/contracts';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { audit } from '../audit';
+import { requireClerk } from '../auth';
+import { tx } from '../db';
+import { createBooking } from '../domain/booking/create-booking';
+import { transition } from '../domain/booking/transition';
+import { sumFare } from '../domain/pricing/fare';
+import { enqueue } from '../queue';
+import { toView } from './views';
+
+const newBookingBody = z.object({
+  sailingId: z.string(),
+  passengers: z.array(z.object({ name: z.string().min(1), birthYear: z.number().int() })).min(1),
+  vehicleClass: z.enum(VEHICLE_CLASSES).nullable(),
+  language: z.string().nullable(),
+});
+
+const adjustmentBody = z.object({
+  amount: z.number().int(),
+  reason: z.string().min(3),
+});
+
+export function bookingRoutes(app: FastifyInstance): void {
+  app.post('/bookings', async (request) => {
+    const input = newBookingBody.parse(request.body);
+    return toView(await tx((db) => createBooking(input, db)));
+  });
+
+  app.post('/desk/bookings/:id/adjustment', async (request) => {
+    const clerk = await requireClerk(request);
+    const { id } = request.params as { id: string };
+    const { amount, reason } = adjustmentBody.parse(request.body);
+    const booking = await tx(async (db) => {
+      const found = await db.bookings.get(id, { lock: true });
+      const old = found.deskAdjustment;
+      found.deskAdjustment = amount;
+      found.fareTotal = sumFare(found);
+      await db.bookings.save(found);
+      await audit(clerk, 'adjust_fare', { subject: found.code, reason, old, new: amount }, db);
+      return found;
+    });
+    return toView(booking);
+  });
+
+  app.post('/desk/bookings/:id/cancel', async (request) => {
+    const clerk = await requireClerk(request);
+    const { id } = request.params as { id: string };
+    const booking = await tx(async (db) => {
+      const found = await db.bookings.get(id, { lock: true });
+      const old = found.status;
+      await transition(found, 'cancelled', db);
+      await audit(clerk, 'cancel', { subject: found.code, old, new: found.status }, db);
+      return found;
+    });
+    await enqueue('booking-cancelled', { bookingId: booking.id });
+    return toView(booking);
+  });
+}
+-- services/api/routes/payments.ts --
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { tx } from '../db';
+import { payWithGiftCard } from '../domain/payments/gift-card';
+import { provider } from '../domain/payments/provider';
+import { apiError } from '../errors';
+import { enqueue } from '../queue';
+import { toView } from './views';
+
+const captureBody = z.object({ fareTotal: z.number().int() });
+const giftCardBody = z.object({ card: z.string().min(8) });
+
+export function paymentRoutes(app: FastifyInstance): void {
+  app.post('/bookings/:id/capture', async (request) => {
+    const { id } = request.params as { id: string };
+    const body = captureBody.parse(request.body);
+    const booking = await tx(async (db) => {
+      const found = await db.bookings.get(id, { lock: true });
+      if (!found.holdId) throw apiError(422, 'no_hold', 'There is no card to charge');
+      if (found.fareTotal !== body.fareTotal) {
+        throw apiError(409, 'fare_changed', 'The fare has changed');
+      }
+      await provider.captureHold(found.holdId, found.fareTotal);
+      found.paymentState = 'paid';
+      await db.bookings.save(found);
+      return found;
+    });
+    await enqueue('receipt', { bookingId: booking.id });
+    return toView(booking);
+  });
+
+  app.post('/bookings/:id/gift-card', async (request) => {
+    const { id } = request.params as { id: string };
+    const { card } = giftCardBody.parse(request.body);
+    const booking = await tx(async (db) => {
+      const found = await db.bookings.get(id, { lock: true });
+      await payWithGiftCard(found, card, db);
+      found.paymentState = 'paid';
+      await db.bookings.save(found);
+      return found;
+    });
+    await enqueue('receipt', { bookingId: booking.id });
+    return toView(booking);
+  });
+}
+-- services/api/routes/webhooks.ts --
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { tx } from '../db';
+import { fromProvider } from '../domain/payments/provider';
+
+const eventBody = z.object({
+  eventId: z.string(),
+  type: z.string(),
+  reference: z.string(),
+  amount: z.string(),
+});
+
+export function webhookRoutes(app: FastifyInstance): void {
+  app.post('/webhooks/provider', async (request) => {
+    const event = eventBody.parse(request.body);
+    await tx(async (db) => {
+      const seen = await db.sql(
+        'insert into provider_events (id) values ($1) on conflict do nothing returning id',
+        [event.eventId],
+      );
+      if (seen.length === 0 || event.type !== 'hold.captured') return;
+      const booking = await db.bookings.get(event.reference, { lock: true });
+      if (fromProvider(event.amount) !== booking.fareTotal) return;
+      booking.paymentState = 'paid';
+      await db.bookings.save(booking);
+    });
+    return { ok: true };
+  });
+}
+-- services/api/routes/chat.ts --
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { tx } from '../db';
+import { pickLanguage } from '../domain/notify/language';
+import { greeting } from '../domain/notify/messages';
+import { enqueue } from '../queue';
+
+const openBody = z.object({ pageLanguage: z.string() });
+
+export function chatRoutes(app: FastifyInstance): void {
+  app.post('/bookings/:id/chat', async (request) => {
+    const { id } = request.params as { id: string };
+    const { pageLanguage } = openBody.parse(request.body);
+    const text = await tx(async (db) => {
+      const booking = await db.bookings.get(id, { lock: true });
+      if (booking.chatLanguage) return null;
+      booking.chatLanguage = pickLanguage(pageLanguage, booking.language);
+      await db.bookings.save(booking);
+      return greeting(booking, pageLanguage);
+    });
+    if (text) await enqueue('chat-line', { bookingId: id, text });
+    return { ok: true };
+  });
+}
+-- services/api/routes/sailings.ts --
+import type { FastifyInstance } from 'fastify';
+import { audit } from '../audit';
+import { requireClerk } from '../auth';
+import { now } from '../clock';
+import { tx } from '../db';
+import { enqueue } from '../queue';
+
+export function sailingRoutes(app: FastifyInstance): void {
+  app.get('/routes/:routeId/sailings', async (request) => {
+    const { routeId } = request.params as { routeId: string };
+    const { after } = request.query as { after?: string };
+    return tx((db) => db.sailings.find({ routeId }, { after }));
+  });
+
+  app.post('/desk/sailings/:id/cancel', async (request) => {
+    const clerk = await requireClerk(request);
+    const { id } = request.params as { id: string };
+    await tx(async (db) => {
+      const sailing = await db.sailings.get(id, { lock: true });
+      const old = sailing.cancelledAt;
+      sailing.cancelledAt = now();
+      await db.sailings.save(sailing);
+      await audit(clerk, 'cancel_sailing', { subject: id, old, new: sailing.cancelledAt }, db);
+    });
+    await enqueue('sailing-cancelled', { sailingId: id });
+    return { ok: true };
+  });
+}
+-- services/api/routes/timetables.ts --
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { audit } from '../audit';
+import { requireClerk } from '../auth';
+import { tx } from '../db';
+import { apiError } from '../errors';
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+const timetableBody = z.object({
+  name: z.string().min(1),
+  firstDay: z.string().regex(DAY),
+  lastDay: z.string().regex(DAY),
+});
+
+export function timetableRoutes(app: FastifyInstance): void {
+  app.put('/desk/timetables/:id', async (request) => {
+    const clerk = await requireClerk(request);
+    const { id } = request.params as { id: string };
+    const body = timetableBody.parse(request.body);
+    return tx(async (db) => {
+      const timetable = await db.timetables.get(id, { lock: true });
+      if (timetable.publishedAt) {
+        throw apiError(422, 'published', 'Make a new revision, this one is published');
+      }
+      const old = { ...timetable };
+      Object.assign(timetable, body);
+      await db.timetables.save(timetable);
+      await audit(clerk, 'edit_timetable', { subject: id, old, new: timetable }, db);
+      return timetable;
+    });
+  });
+}

@@ -1,0 +1,200 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 2a6e817..e938194 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,6 +1,8 @@
+ # Changelog
+ 
+ ## Unreleased
++- Site: Fugløy is a harbour
++- Site: passengers get a reminder the day before their crossing
+ - Desk: a cancelled booking can be found by its number plate
+ 
+ ## 2026-11
+diff --git a/apps/web/i18n/en.json b/apps/web/i18n/en.json
+index a6f5fd2..7054924 100644
+--- a/apps/web/i18n/en.json
++++ b/apps/web/i18n/en.json
+@@ -1,5 +1,6 @@
+ {
+   "chat.title": "Messages about your crossing",
++  "harbour.FUG": "Fugløy",
+   "harbour.LYN": "Lyngholm",
+   "harbour.OKS": "Oksvik",
+   "harbour.SKE": "Skerry",
+diff --git a/apps/web/i18n/ja.json b/apps/web/i18n/ja.json
+index f683d9c..698d408 100644
+--- a/apps/web/i18n/ja.json
++++ b/apps/web/i18n/ja.json
+@@ -1,5 +1,6 @@
+ {
+   "chat.title": "ご乗船に関するお知らせ",
++  "harbour.FUG": "フグロイ",
+   "harbour.LYN": "リングホルム",
+   "harbour.OKS": "オクスヴィーク",
+   "harbour.SKE": "シャーレ",
+diff --git a/apps/web/i18n/nb.json b/apps/web/i18n/nb.json
+index 0b72912..49f157c 100644
+--- a/apps/web/i18n/nb.json
++++ b/apps/web/i18n/nb.json
+@@ -1,5 +1,6 @@
+ {
+   "chat.title": "Meldinger om overfarten",
++  "harbour.FUG": "Fugløy",
+   "harbour.LYN": "Lyngholm",
+   "harbour.OKS": "Oksvik",
+   "harbour.SKE": "Skjæret",
+diff --git a/db/migrations/0057_booking_reminded.down.sql b/db/migrations/0057_booking_reminded.down.sql
+new file mode 100644
+index 0000000..e81bb9b
+--- /dev/null
++++ b/db/migrations/0057_booking_reminded.down.sql
+@@ -0,0 +1 @@
++alter table bookings drop column reminded;
+diff --git a/db/migrations/0057_booking_reminded.sql b/db/migrations/0057_booking_reminded.sql
+new file mode 100644
+index 0000000..176b06d
+--- /dev/null
++++ b/db/migrations/0057_booking_reminded.sql
+@@ -0,0 +1 @@
++alter table bookings add column reminded boolean;
+diff --git a/packages/contracts/harbours.ts b/packages/contracts/harbours.ts
+index 4922fd7..7cdcfad 100644
+--- a/packages/contracts/harbours.ts
++++ b/packages/contracts/harbours.ts
+@@ -1,3 +1,3 @@
+-export const HARBOURS = ['LYN', 'OKS', 'SKE'] as const;
++export const HARBOURS = ['FUG', 'LYN', 'OKS', 'SKE'] as const;
+ 
+ export type Harbour = (typeof HARBOURS)[number];
+diff --git a/services/api/domain/booking/create-booking.ts b/services/api/domain/booking/create-booking.ts
+index 55b2208..c330b7a 100644
+--- a/services/api/domain/booking/create-booking.ts
++++ b/services/api/domain/booking/create-booking.ts
+@@ -41,6 +41,7 @@ export async function createBooking(input: NewBooking, db: Db): Promise<Booking>
+     fareTotal: 0,
+     language: input.language,
+     chatLanguage: null,
++    reminded: null,
+     createdAt: now(),
+   };
+   booking.fareTotal = sumFare(booking);
+diff --git a/services/api/domain/payments/card-hold.ts b/services/api/domain/payments/card-hold.ts
+index effe35b..552fa9b 100644
+--- a/services/api/domain/payments/card-hold.ts
++++ b/services/api/domain/payments/card-hold.ts
+@@ -3,9 +3,9 @@ import type { Booking } from '../../models/booking';
+ import { provider } from './provider';
+ 
+ /** Gives the blocked money back to the customer. The provider cannot undo it. */
+-export async function voidCardHold(booking: Booking, db: Db): Promise<void> {
++export async function releaseHold(booking: Booking, db: Db): Promise<void> {
+   if (!booking.holdId) return;
+-  await provider.voidHold(booking.holdId);
++  await provider.releaseHold(booking.holdId);
+   booking.holdId = null;
+   booking.paymentState = 'unpaid';
+   await db.bookings.save(booking);
+diff --git a/services/api/domain/payments/gift-card.ts b/services/api/domain/payments/gift-card.ts
+index 699ba1d..b323486 100644
+--- a/services/api/domain/payments/gift-card.ts
++++ b/services/api/domain/payments/gift-card.ts
+@@ -3,11 +3,11 @@ import { now } from '../../clock';
+ import type { Db } from '../../db';
+ import { apiError } from '../../errors';
+ import type { Booking } from '../../models/booking';
+-import { voidCardHold } from './card-hold';
++import { releaseHold } from './card-hold';
+ 
+ /** Pays the whole fare with a gift card. */
+ export async function payWithGiftCard(booking: Booking, card: string, db: Db): Promise<void> {
+-  await voidCardHold(booking, db);
++  await releaseHold(booking, db);
+   const [row] = await db.sql('select balance from gift_cards where code = $1 for update', [card]);
+   if (!row || Number(row.balance) < booking.fareTotal) {
+     throw apiError(422, 'gift_card_too_low', 'The gift card does not cover the fare');
+diff --git a/services/api/domain/payments/provider.ts b/services/api/domain/payments/provider.ts
+index 1d5f889..47abbb1 100644
+--- a/services/api/domain/payments/provider.ts
++++ b/services/api/domain/payments/provider.ts
+@@ -1,11 +1,11 @@
+ export interface Provider {
+-  voidHold(holdId: string): Promise<void>;
++  releaseHold(holdId: string): Promise<void>;
+   captureHold(holdId: string, amount: number): Promise<void>;
+ }
+ 
+ export const provider: Provider = {
+-  async voidHold(holdId) {
+-    await fetch(`https://pay.example.org/holds/${holdId}`, { method: 'DELETE' });
++  async releaseHold(holdId) {
++    await fetch(`https://pay.example.org/holds/${holdId}/release`, { method: 'POST' });
+   },
+   async captureHold(holdId, amount) {
+     await fetch(`https://pay.example.org/holds/${holdId}/capture`, {
+diff --git a/services/api/domain/notify/quiet-hours.ts b/services/api/jobs/quiet-hours.ts
+similarity index 81%
+rename from services/api/domain/notify/quiet-hours.ts
+rename to services/api/jobs/quiet-hours.ts
+index 1d99e24..37c8ce8 100644
+--- a/services/api/domain/notify/quiet-hours.ts
++++ b/services/api/jobs/quiet-hours.ts
+@@ -1,4 +1,4 @@
+-import { harbourTime } from '../../clock';
++import { harbourTime } from '../clock';
+ 
+ /** True when only delays and cancellations may be sent. */
+ export function isQuiet(moment: string): boolean {
+diff --git a/services/api/jobs/schedule.ts b/services/api/jobs/schedule.ts
+index ee10114..5aa2e4a 100644
+--- a/services/api/jobs/schedule.ts
++++ b/services/api/jobs/schedule.ts
+@@ -1,4 +1,8 @@
+ import { forgetNames } from './forget-names';
++import { sendReminders } from './send-reminders';
+ 
+ /** What the job runner calls, with the minutes between two calls. */
+-export const SCHEDULE = [{ every: 1440, run: forgetNames }];
++export const SCHEDULE = [
++  { every: 1440, run: forgetNames },
++  { every: 60, run: sendReminders },
++];
+diff --git a/services/api/jobs/send-reminders.ts b/services/api/jobs/send-reminders.ts
+new file mode 100644
+index 0000000..84f2043
+--- /dev/null
++++ b/services/api/jobs/send-reminders.ts
+@@ -0,0 +1,21 @@
++import { now } from '../clock';
++import { tx } from '../db';
++import { enqueue } from '../queue';
++import { isQuiet } from './quiet-hours';
++
++/** Runs every hour: reminds passengers of a crossing on the next day. */
++export async function sendReminders(): Promise<void> {
++  if (isQuiet(now())) return;
++  const due = await tx((db) =>
++    db.sql(
++      `update bookings set reminded = true from sailings
++       where sailings.id = bookings.sailing_id and bookings.status = 'confirmed'
++         and bookings.reminded is not true and sailings.cancelled_at is null
++         and sailings.departs_at between $1::timestamptz and $1::timestamptz + interval '1 day'
++       returning bookings.id`,
++      [now()],
++    ),
++  );
++  // A mail, like the receipt: its text is a template at the mail provider.
++  for (const { id } of due) await enqueue('reminder', { bookingId: id });
++}
+diff --git a/services/api/models/booking.ts b/services/api/models/booking.ts
+index b66b101..f1160e2 100644
+--- a/services/api/models/booking.ts
++++ b/services/api/models/booking.ts
+@@ -25,5 +25,7 @@ export interface Booking {
+   language: string | null;
+   /** Language of the greeting. Empty until the passenger opens the chat. */
+   chatLanguage: string | null;
++  /** Empty until the reminder for the crossing has gone out. */
++  reminded: boolean | null;
+   createdAt: string;
+ }
